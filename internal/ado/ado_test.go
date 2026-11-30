@@ -238,6 +238,33 @@ func TestAddComment(t *testing.T) {
 	}
 }
 
+func TestComments(t *testing.T) {
+	c, reqs := server(t, func(*http.Request, string) (int, any) {
+		return 200, map[string]any{"comments": []any{
+			map[string]any{"id": 3, "version": 2, "text": "<p>hi</p>", "createdBy": map[string]string{"displayName": "Alice"},
+				"createdDate": "2024-05-01T10:00:00Z", "modifiedBy": map[string]string{"displayName": "Bob"},
+				"modifiedDate": "2024-05-02T10:00:00Z", "isDeleted": false, "url": "https://x/comments/3"},
+			map[string]any{"id": 4, "text": "x"},
+		}}
+	})
+	got, err := c.Comments(context.Background(), "P", 5)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if r := (*reqs)[0]; r.Path != "/Col/P/_apis/wit/workItems/5/comments" {
+		t.Errorf("request: %s", r.Path)
+	}
+	full := got[0]
+	if full.ID != 3 || full.Author != "Alice" || full.Text != "<p>hi</p>" || full.Version != 2 || full.ModifiedBy != "Bob" ||
+		!full.Created.Equal(time.Date(2024, 5, 1, 10, 0, 0, 0, time.UTC)) || !full.Updated.Equal(time.Date(2024, 5, 2, 10, 0, 0, 0, time.UTC)) ||
+		full.IsDeleted || full.URL != "https://x/comments/3" {
+		t.Errorf("full comment: %+v", full)
+	}
+	if minimal := got[1]; minimal.Author != "unknown" || minimal.Version != 0 || minimal.ModifiedBy != "" || !minimal.Updated.IsZero() || minimal.URL != "" {
+		t.Errorf("minimal comment: %+v", minimal)
+	}
+}
+
 func TestPullRequests(t *testing.T) {
 	c, reqs := server(t, func(*http.Request, string) (int, any) {
 		return 200, map[string]any{"value": []any{

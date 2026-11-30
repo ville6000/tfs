@@ -101,11 +101,11 @@ func TestPullRequestTitle(t *testing.T) {
 
 func TestRenderPullRequestMarks(t *testing.T) {
 	pr := domain.PullRequest{ID: 5, Title: "Fix login", Status: "active", IsDraft: true, MergeStatus: "conflicts"}
-	if got := ansi.Strip(RenderPullRequest(pr, 80, false)); !strings.HasPrefix(got, "!5 Fix login [draft] [conflicts]\n") {
+	if got := ansi.Strip(RenderPullRequest(pr, 80, false, false)); !strings.HasPrefix(got, "!5 Fix login [draft] [conflicts]\n") {
 		t.Errorf("got:\n%s", got)
 	}
 	pr.IsDraft, pr.MergeStatus = false, "succeeded"
-	if got := ansi.Strip(RenderPullRequest(pr, 80, false)); !strings.HasPrefix(got, "!5 Fix login\n") {
+	if got := ansi.Strip(RenderPullRequest(pr, 80, false, false)); !strings.HasPrefix(got, "!5 Fix login\n") {
 		t.Errorf("got:\n%s", got)
 	}
 }
@@ -114,7 +114,7 @@ func TestRenderPullRequestComments(t *testing.T) {
 	const guid = "ae5d2e8c-1a2b-4c3d-9e8f-0123456789ab"
 	dana := []domain.User{{GUID: guid, DisplayName: "Dana"}}
 	pr := domain.PullRequest{ID: 7, Title: "T", Repository: "R", Description: "cc @<AE5D2E8C-1A2B-4C3D-9E8F-0123456789AB>", Mentions: dana}
-	if out := ansi.Strip(RenderPullRequest(pr, 80, false)); strings.Contains(out, "Comments") || !strings.Contains(out, "cc @Dana") {
+	if out := ansi.Strip(RenderPullRequest(pr, 80, false, false)); strings.Contains(out, "Comments") || !strings.Contains(out, "cc @Dana") {
 		t.Errorf("without threads:\n%s", out)
 	}
 
@@ -128,7 +128,7 @@ func TestRenderPullRequestComments(t *testing.T) {
 		{ID: 2, Status: "fixed", Resolved: true, Comments: []domain.Comment{{ID: 1, Author: "Carol", Text: "General note", Type: "text"}}},
 		{ID: 3, Comments: []domain.Comment{{ID: 1, Author: "System", Text: "voted approve", Type: "system"}}},
 	}
-	out := ansi.Strip(RenderPullRequest(pr, 80, false))
+	out := ansi.Strip(RenderPullRequest(pr, 80, false, false))
 	for _, want := range []string{
 		"Comments (2)", "### `/src/main.go:42` · Active", "**Alice**\n\nWhy this?",
 		"> **Bob**\n>\n> Because.\n> Second line.", ">> **Alice**\n>>\n>> Thanks @Dana",
@@ -142,19 +142,24 @@ func TestRenderPullRequestComments(t *testing.T) {
 		t.Errorf("system comment rendered:\n%s", out)
 	}
 
+	collapsed := ansi.Strip(RenderPullRequest(pr, 80, false, true))
+	if !strings.Contains(collapsed, "### General · Resolved\n\n_1 comment hidden_") || strings.Contains(collapsed, "General note") || !strings.Contains(collapsed, "Why this?") {
+		t.Errorf("collapsed resolved thread:\n%s", collapsed)
+	}
+
 	// Styled output runs the Markdown renderer, which must not read a path as emphasis.
 	pr.Threads = []domain.CommentThread{{ID: 1, FilePath: "/pkg/__init__.py", Line: 3, Comments: []domain.Comment{{ID: 1, Author: "A", Text: "x"}}}}
-	if out := ansi.Strip(RenderPullRequest(pr, 80, true)); !strings.Contains(out, "/pkg/__init__.py:3") {
+	if out := ansi.Strip(RenderPullRequest(pr, 80, true, false)); !strings.Contains(out, "/pkg/__init__.py:3") {
 		t.Errorf("styled path mangled:\n%s", out)
 	}
 	// A backtick in the path must not close the code span early.
 	pr.Threads[0].FilePath = "/docs/a`b.md"
-	if out := ansi.Strip(RenderPullRequest(pr, 80, true)); !strings.Contains(out, "/docs/a`b.md:3") {
+	if out := ansi.Strip(RenderPullRequest(pr, 80, true, false)); !strings.Contains(out, "/docs/a`b.md:3") {
 		t.Errorf("backticked path mangled:\n%s", out)
 	}
 
 	pr.Threads = []domain.CommentThread{}
-	if out := ansi.Strip(RenderPullRequest(pr, 80, false)); !strings.Contains(out, "Comments (0)") || !strings.Contains(out, "No comments.") {
+	if out := ansi.Strip(RenderPullRequest(pr, 80, false, false)); !strings.Contains(out, "Comments (0)") || !strings.Contains(out, "No comments.") {
 		t.Errorf("empty comments:\n%s", out)
 	}
 }
@@ -169,7 +174,7 @@ func TestRenderStripsTerminalControls(t *testing.T) {
 			{ID: 1, Author: "Mallory" + clear, Text: "hello " + osc52 + " world\r\nnext"},
 		}}}}
 	for _, styled := range []bool{false, true} {
-		out := RenderPullRequest(pr, 80, styled)
+		out := RenderPullRequest(pr, 80, styled, false)
 		for _, bad := range []string{"\x1b]", "\x07", "\x1b[2J", "\r"} {
 			if strings.Contains(out, bad) {
 				t.Errorf("styled=%v: output contains %q", styled, bad)

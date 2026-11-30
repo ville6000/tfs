@@ -239,8 +239,9 @@ func RenderWorkItem(d domain.WorkItemDetail, collection string, width int, style
 	return WorkItemHeader(d.WorkItem) + "\n\n" + RenderMarkdown(WorkItemMarkdown(d, collection), width, styled)
 }
 
-// RenderPullRequest renders a full pull request view.
-func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
+// RenderPullRequest renders a full pull request view; collapseResolved shows resolved comment
+// threads as their heading only.
+func RenderPullRequest(pr domain.PullRequest, width int, styled, collapseResolved bool) string {
 	var b strings.Builder
 	title := Bold.Render(sanitize(pr.Title))
 	if pr.IsDraft {
@@ -271,7 +272,7 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 		desc = "_No description._"
 	}
 	if pr.Threads != nil {
-		desc += "\n\n" + ThreadsMarkdown(pr.Threads)
+		desc += "\n\n" + ThreadsMarkdown(pr.Threads, collapseResolved)
 	}
 	b.WriteString("\n" + RenderMarkdown(desc, width, styled))
 	return b.String()
@@ -284,8 +285,8 @@ var threadStatusLabels = map[string]string{
 }
 
 // ThreadsMarkdown renders the visible pull request comment threads as Markdown, each reply quoted
-// under the comment it answers.
-func ThreadsMarkdown(threads []domain.CommentThread) string {
+// under the comment it answers. collapseResolved shows resolved threads as their heading only.
+func ThreadsMarkdown(threads []domain.CommentThread, collapseResolved bool) string {
 	visible := domain.VisibleThreads(threads)
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Comments (%d)\n\n", len(visible))
@@ -313,6 +314,14 @@ func ThreadsMarkdown(threads []domain.CommentThread) string {
 			where += " · " + label
 		}
 		b.WriteString("### " + where + "\n\n")
+		if collapseResolved && t.Resolved {
+			if n := len(t.Comments); n == 1 {
+				b.WriteString("_1 comment hidden_\n\n")
+			} else {
+				fmt.Fprintf(&b, "_%d comments hidden_\n\n", n)
+			}
+			continue
+		}
 		writeComments(&b, t.Comments)
 	}
 	return b.String()

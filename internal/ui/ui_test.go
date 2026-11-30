@@ -118,20 +118,37 @@ func TestRenderPullRequestComments(t *testing.T) {
 
 	pr.Threads = []domain.CommentThread{
 		{ID: 1, Status: "active", FilePath: "/src/main.go", Line: 42, Comments: []domain.Comment{
-			{Author: "Alice", Text: "Why this?", Type: "text"},
-			{Author: "Bob", Text: "Because.", Type: "text", ParentID: 1},
+			{ID: 1, Author: "Alice", Text: "Why this?", Type: "text"},
+			{ID: 2, Author: "Bob", Text: "Because.\nSecond line.", Type: "text", ParentID: 1},
+			{ID: 3, Author: "Alice", Text: "Thanks", Type: "text", ParentID: 2},
+			{ID: 4, Author: "Eve", Text: "Orphan", Type: "text", ParentID: 9},
 		}},
-		{ID: 2, Status: "fixed", Comments: []domain.Comment{{Author: "Carol", Text: "General note", Type: "text"}}},
-		{ID: 3, Comments: []domain.Comment{{Author: "System", Text: "voted approve", Type: "system"}}},
+		{ID: 2, Status: "fixed", Resolved: true, Comments: []domain.Comment{{ID: 1, Author: "Carol", Text: "General note", Type: "text"}}},
+		{ID: 3, Comments: []domain.Comment{{ID: 1, Author: "System", Text: "voted approve", Type: "system"}}},
 	}
 	out := ansi.Strip(RenderPullRequest(pr, 80, false))
-	for _, want := range []string{"Comments (2)", "/src/main.go:42 · active", "Alice", "Why this?", "Bob", "Because.", "General · fixed", "General note"} {
+	for _, want := range []string{
+		"Comments (2)", "### `/src/main.go:42` · Active", "**Alice**\n\nWhy this?",
+		"> **Bob**\n>\n> Because.\n> Second line.", ">> **Alice**\n>>\n>> Thanks",
+		"\n**Eve**\n\nOrphan", "### General · Resolved", "General note",
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "voted approve") {
 		t.Errorf("system comment rendered:\n%s", out)
+	}
+
+	// Styled output runs the Markdown renderer, which must not read a path as emphasis.
+	pr.Threads = []domain.CommentThread{{ID: 1, FilePath: "/pkg/__init__.py", Line: 3, Comments: []domain.Comment{{ID: 1, Author: "A", Text: "x"}}}}
+	if out := ansi.Strip(RenderPullRequest(pr, 80, true)); !strings.Contains(out, "/pkg/__init__.py:3") {
+		t.Errorf("styled path mangled:\n%s", out)
+	}
+	// A backtick in the path must not close the code span early.
+	pr.Threads[0].FilePath = "/docs/a`b.md"
+	if out := ansi.Strip(RenderPullRequest(pr, 80, true)); !strings.Contains(out, "/docs/a`b.md:3") {
+		t.Errorf("backticked path mangled:\n%s", out)
 	}
 
 	pr.Threads = []domain.CommentThread{}

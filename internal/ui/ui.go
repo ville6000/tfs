@@ -277,7 +277,14 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 	return b.String()
 }
 
-// ThreadsMarkdown renders the visible pull request comment threads as Markdown.
+// threadStatusLabels are the web UI's names for thread statuses.
+var threadStatusLabels = map[string]string{
+	"active": "Active", "pending": "Pending", "fixed": "Resolved", "wontFix": "Won't fix",
+	"closed": "Closed", "byDesign": "By design",
+}
+
+// ThreadsMarkdown renders the visible pull request comment threads as Markdown, each reply quoted
+// under the comment it answers.
 func ThreadsMarkdown(threads []domain.CommentThread) string {
 	visible := domain.VisibleThreads(threads)
 	var b strings.Builder
@@ -295,16 +302,88 @@ func ThreadsMarkdown(threads []domain.CommentThread) string {
 			if t.Line > 0 {
 				where += fmt.Sprintf(":%d", t.Line)
 			}
+			// A code span keeps Markdown from reading __init__ or *b* in a path as emphasis.
+			where = codeSpan(where)
 		}
-		if t.Status != "" {
-			where += " · " + t.Status
+		if t.Status != "" && t.Status != "unknown" {
+			label := threadStatusLabels[t.Status]
+			if label == "" {
+				label = t.Status
+			}
+			where += " · " + label
 		}
 		b.WriteString("### " + where + "\n\n")
-		for _, c := range t.Comments {
-			fmt.Fprintf(&b, "**%s** · %s\n\n%s\n\n", c.Author, FormatTime(c.Created), strings.TrimSpace(c.Text))
-		}
+		writeComments(&b, t.Comments)
 	}
 	return b.String()
+}
+
+// codeSpan wraps s in a Markdown code span whose fence is one backtick longer than the longest
+// backtick run inside s. CommonMark closes a span at the first run matching its fence, so a fixed
+// single backtick broke on a path such as a`b.md; the spaces added around such content are
+// stripped by the renderer.
+func codeSpan(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest > 0 {
+		return fence + " " + s + " " + fence
+	}
+	return fence + s + fence
+}
+
+// writeComments writes a thread's comments as a reply tree, each reply quoted one level deeper
+// than the comment it answers. A reply whose parent is hidden (deleted or system) starts a branch.
+func writeComments(b *strings.Builder, comments []domain.Comment) {
+	shown := make(map[int]bool, len(comments))
+	for _, c := range comments {
+		if c.ID != 0 {
+			shown[c.ID] = true
+		}
+	}
+	children := map[int][]domain.Comment{}
+	for _, c := range comments {
+		p := c.ParentID
+		if !shown[p] || p == c.ID {
+			p = 0
+		}
+		children[p] = append(children[p], c)
+	}
+	var walk func(parent, depth int)
+	walk = func(parent, depth int) {
+		for _, c := range children[parent] {
+			head := "**" + c.Author + "**"
+			if at := FormatTime(c.Created); at != "" {
+				head += " · " + at
+			}
+			text := strings.TrimSpace(c.Text)
+			b.WriteString(quote(head+"\n\n"+text, depth) + "\n\n")
+			if c.ID != 0 {
+				walk(c.ID, depth+1)
+			}
+		}
+	}
+	walk(0, 0)
+}
+
+// quote prefixes every line of s with depth Markdown blockquote markers.
+func quote(s string, depth int) string {
+	if depth == 0 {
+		return s
+	}
+	prefix := strings.Repeat(">", depth) + " "
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(prefix+l, " ")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // FormatTime renders a timestamp in local time, or "" for the zero time.

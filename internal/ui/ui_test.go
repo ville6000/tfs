@@ -139,3 +139,29 @@ func TestRenderPullRequestComments(t *testing.T) {
 		t.Errorf("empty comments:\n%s", out)
 	}
 }
+
+func TestRenderStripsTerminalControls(t *testing.T) {
+	osc52 := "\x1b]52;c;ZWNobyBwd25lZA==\x07" // clipboard write
+	title := "\x1b]0;owned\x07"               // window title
+	clear := "\x1b[2J"                        // clear screen
+	pr := domain.PullRequest{ID: 1, Title: "T" + title, CreatedBy: "Eve" + clear, Description: "d" + osc52,
+		Reviewers: []domain.Reviewer{{Name: "R" + osc52}},
+		Threads: []domain.CommentThread{{ID: 1, FilePath: "/a" + title + ".go", Comments: []domain.Comment{
+			{ID: 1, Author: "Mallory" + clear, Text: "hello " + osc52 + " world\r\nnext"},
+		}}}}
+	for _, styled := range []bool{false, true} {
+		out := RenderPullRequest(pr, 80, styled)
+		for _, bad := range []string{"\x1b]", "\x07", "\x1b[2J", "\r"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("styled=%v: output contains %q", styled, bad)
+			}
+		}
+		if plain := ansi.Strip(out); !strings.Contains(plain, "hello ]52;c;ZWNobyBwd25lZA== world") || !strings.Contains(plain, "Mallory[2J") {
+			t.Errorf("styled=%v: text around the controls should remain:\n%s", styled, plain)
+		}
+	}
+	w := domain.WorkItem{ID: 1, Title: "W" + title, AssignedTo: "A" + clear, Tags: "t" + osc52}
+	if out := WorkItemHeader(w); strings.Contains(out, "\x1b]") || strings.Contains(out, "\x07") || strings.Contains(out, "\x1b[2J") {
+		t.Errorf("work item header keeps control sequences: %q", out)
+	}
+}

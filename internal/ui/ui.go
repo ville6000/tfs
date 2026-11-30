@@ -145,9 +145,27 @@ func HTMLToMarkdown(html, domainURL string) string {
 	return strings.TrimSpace(md)
 }
 
+// sanitize drops C0 and C1 control characters, keeping newline and tab, from text that came from
+// the server. Titles, comments, names and paths are written by other users, and an ESC or BEL
+// left in them drives the viewer's terminal: it can rewrite what is on screen, retitle the
+// window, or replace the clipboard through OSC 52. Styling is added after sanitizing, so the
+// escape sequences lipgloss and glamour emit are unaffected.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // RenderMarkdown renders Markdown for the terminal at the given width. When styled is false the
-// Markdown is returned as plain text.
+// Markdown is returned as plain text. Control characters are removed first (see sanitize).
 func RenderMarkdown(md string, width int, styled bool) string {
+	md = sanitize(md)
 	if !styled {
 		return md
 	}
@@ -171,20 +189,20 @@ func RenderMarkdown(md string, width int, styled bool) string {
 // WorkItemHeader renders the title and metadata lines of a work item.
 func WorkItemHeader(w domain.WorkItem) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("#%d", w.ID)), Bold.Render(w.Title))
+	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("#%d", w.ID)), Bold.Render(sanitize(w.Title)))
 	meta := []string{
-		TypeStyle(w.Type).Render(w.Type),
-		StateStyle(w.State).Render(w.State),
-		"assigned: " + OrDash(w.AssignedTo),
+		TypeStyle(w.Type).Render(sanitize(w.Type)),
+		StateStyle(w.State).Render(sanitize(w.State)),
+		"assigned: " + OrDash(sanitize(w.AssignedTo)),
 	}
 	if w.HasParent() {
 		meta = append(meta, fmt.Sprintf("parent: #%d", w.ParentID))
 	}
 	if w.Tags != "" {
-		meta = append(meta, "tags: "+w.Tags)
+		meta = append(meta, "tags: "+sanitize(w.Tags))
 	}
 	b.WriteString(strings.Join(meta, Muted.Render("  ·  ")) + "\n")
-	b.WriteString(Muted.Render(w.URL))
+	b.WriteString(Muted.Render(sanitize(w.URL)))
 	return b.String()
 }
 
@@ -224,7 +242,7 @@ func RenderWorkItem(d domain.WorkItemDetail, collection string, width int, style
 // RenderPullRequest renders a full pull request view.
 func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 	var b strings.Builder
-	title := Bold.Render(pr.Title)
+	title := Bold.Render(sanitize(pr.Title))
 	if pr.IsDraft {
 		title += Muted.Render(" [draft]")
 	}
@@ -232,12 +250,12 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 		title += Danger.Render(" [conflicts]")
 	}
 	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("!%d", pr.ID)), title)
-	fmt.Fprintf(&b, "%s  %s → %s\n", Accent.Render(pr.Repository), pr.SourceBranch, pr.TargetBranch)
-	fmt.Fprintf(&b, "%s  ·  %s  ·  by %s  ·  %s\n", pr.Status, ApprovalStyle(pr.Approval).Render(pr.Approval.String()), pr.CreatedBy, FormatTime(pr.Created))
+	fmt.Fprintf(&b, "%s  %s → %s\n", Accent.Render(sanitize(pr.Repository)), sanitize(pr.SourceBranch), sanitize(pr.TargetBranch))
+	fmt.Fprintf(&b, "%s  ·  %s  ·  by %s  ·  %s\n", sanitize(pr.Status), ApprovalStyle(pr.Approval).Render(pr.Approval.String()), sanitize(pr.CreatedBy), FormatTime(pr.Created))
 	if pr.HasAutoComplete() {
-		fmt.Fprintf(&b, "%s %s  ·  set by %s\n", OK.Render("auto-complete:"), pr.CompletionOptions.Summary(), pr.AutoCompleteSetBy)
+		fmt.Fprintf(&b, "%s %s  ·  set by %s\n", OK.Render("auto-complete:"), sanitize(pr.CompletionOptions.Summary()), sanitize(pr.AutoCompleteSetBy))
 	}
-	b.WriteString(Muted.Render(pr.URL) + "\n")
+	b.WriteString(Muted.Render(sanitize(pr.URL)) + "\n")
 	if len(pr.Reviewers) > 0 {
 		b.WriteString("\n" + Header.Render("Reviewers") + "\n")
 		for _, r := range pr.Reviewers {
@@ -245,7 +263,7 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 			if r.IsRequired {
 				req = Muted.Render(" (required)")
 			}
-			fmt.Fprintf(&b, "  %s%s  %s\n", r.Name, req, VoteLabel(r.Vote))
+			fmt.Fprintf(&b, "  %s%s  %s\n", sanitize(r.Name), req, VoteLabel(r.Vote))
 		}
 	}
 	desc := strings.TrimSpace(pr.Description)

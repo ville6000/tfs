@@ -334,33 +334,33 @@ finally the project of the current repository's git remote (`…/{project}/_git/
 
 Lists, the tree, and detail views are interactive when stdin and stdout are a terminal.
 
-| Key            | Action                                  |
-|----------------|-----------------------------------------|
-| `↑`/`↓`, `j`/`k`, `g`/`G`, `pgup`/`pgdn` | move               |
-| `/`            | filter (lists)                          |
-| `enter`        | details                                 |
-| `i`            | new child of the selected work item (tree, details) |
-| `K`/`J`, `shift+↑`/`shift+↓` | move up / down in the backlog (tree) |
-| `o`            | open in browser                         |
-| `y`            | copy URL to clipboard                   |
-| `s`            | set state (work items)                  |
-| `a`            | assign to me (work items)               |
-| `c`            | comment (work items) / checkout (PRs)   |
-| `b`            | create and switch to the work item's branch (list, tree) |
-| `w`            | create worktree                         |
-| `p`            | go to parent (work item details)        |
-| `a` / `x`      | approve / reject a pending release approval (release, my approvals) |
-| `A`            | approve and reject the older releases waiting for the stage (release, my approvals) |
-| `ctrl+s` / `esc` | confirm / cancel (approve and reject confirmations) |
-| `P`            | my pending approvals (release dashboard) |
-| `f`            | next failed task (build)                |
-| `tab`          | switch between stages and work items (release); next section (home) |
-| `shift+tab`    | previous section (home)                 |
-| `←`/`→`, `space`, `e`, `z` | collapse, expand, toggle, expand all, collapse all (tree) |
-| `r`            | refresh                                 |
-| `esc`          | back                                    |
-| `?`            | all keys                                |
-| `q`            | quit                                    |
+| Key                                      | Action                                                                              |
+|------------------------------------------|-------------------------------------------------------------------------------------|
+| `↑`/`↓`, `j`/`k`, `g`/`G`, `pgup`/`pgdn` | move                                                                                |
+| `/`                                      | filter (lists)                                                                      |
+| `enter`                                  | details                                                                             |
+| `i`                                      | new child of the selected work item (tree, details)                                 |
+| `K`/`J`, `shift+↑`/`shift+↓`             | move up / down in the backlog (tree)                                                |
+| `o`                                      | open in browser                                                                     |
+| `y`                                      | copy URL to clipboard                                                               |
+| `s`                                      | set state (work items)                                                              |
+| `a`                                      | assign to me (work items)                                                           |
+| `c`                                      | comment (work items) / checkout (PRs)                                               |
+| `b`                                      | create and switch to the work item's branch (list, tree)                            |
+| `w`                                      | create worktree                                                                     |
+| `p`                                      | go to parent (work item details)                                                    |
+| `a` / `x`                                | approve / reject a pending release approval (release, my approvals)                 |
+| `A`                                      | approve and reject the older releases waiting for the stage (release, my approvals) |
+| `ctrl+s` / `esc`                         | confirm / cancel (approve and reject confirmations)                                 |
+| `P`                                      | my pending approvals (release dashboard)                                            |
+| `f`                                      | next failed task (build)                                                            |
+| `tab`                                    | switch between stages and work items (release); next section (home)                 |
+| `shift+tab`                              | previous section (home)                                                             |
+| `←`/`→`, `space`, `e`, `z`               | collapse, expand, toggle, expand all, collapse all (tree)                           |
+| `r`                                      | refresh                                                                             |
+| `esc`                                    | back                                                                                |
+| `?`                                      | all keys                                                                            |
+| `q`                                      | quit                                                                                |
 
 Use `--no-tui` for static output or `--json` for machine-readable output. Colors are disabled
 automatically when output is piped or `NO_COLOR` is set. Markdown styling follows

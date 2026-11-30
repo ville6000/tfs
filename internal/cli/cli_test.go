@@ -207,6 +207,8 @@ func TestPullRequestShowComments(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir()) // os.UserCacheDir on Windows
 	t.Setenv("TFS_PAT", "x")
 	t.Setenv("TFS_ALLOW_INSECURE", "1")
 	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
@@ -221,12 +223,13 @@ func TestPullRequestShowComments(t *testing.T) {
 		t.Errorf("paths: %v", paths)
 	}
 
+	// Dana is in the user cache now, so this run asks for the threads only.
 	paths = nil
 	out, err = runCLI(t, "pr", "show", "7", "--json", "--comments")
 	if err != nil || !strings.Contains(out, `"text": "Nice @<`+guid+`>"`) || !strings.Contains(out, `"resolved": true`) || strings.Count(out, `"displayName": "Dana"`) != 2 {
 		t.Errorf("json with --comments: %v\n%s", err, out)
 	}
-	if len(paths) != 3 || paths[1] != "/Col/P/_apis/git/repositories/Repo/pullRequests/7/threads" || paths[2] != "/Col/_apis/identities" {
+	if len(paths) != 2 || paths[1] != "/Col/P/_apis/git/repositories/Repo/pullRequests/7/threads" {
 		t.Errorf("paths: %v", paths)
 	}
 

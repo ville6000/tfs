@@ -180,12 +180,17 @@ func TestWorkItemRichText(t *testing.T) {
 
 func TestPullRequestShowComments(t *testing.T) {
 	var paths []string
+	noThreads := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/threads") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"value": []any{map[string]any{"id": 3, "status": "active",
-				"comments": []any{map[string]any{"id": 1, "content": "Nice", "commentType": "text", "author": map[string]string{"displayName": "Alice"}}}}}})
+			threads := []any{map[string]any{"id": 3, "status": "active",
+				"comments": []any{map[string]any{"id": 1, "content": "Nice", "commentType": "text", "author": map[string]string{"displayName": "Alice"}}}}}
+			if noThreads {
+				threads = []any{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"value": threads})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"pullRequestId": 7, "title": "T", "status": "active",
@@ -221,6 +226,12 @@ func TestPullRequestShowComments(t *testing.T) {
 	out, err = runCLI(t, "pr", "show", "7", "--no-tui", "--comments")
 	if err != nil || !strings.Contains(out, "Comments (1)") || !strings.Contains(out, "Nice") {
 		t.Errorf("text with --comments: %v\n%s", err, out)
+	}
+
+	noThreads = true
+	out, err = runCLI(t, "pr", "show", "7", "--json", "--comments")
+	if err != nil || !strings.Contains(out, `"threads": []`) {
+		t.Errorf("fetched but empty threads should stay in JSON: %v\n%s", err, out)
 	}
 }
 

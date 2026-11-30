@@ -1,6 +1,20 @@
 package domain
 
-import "time"
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// User is an identity and its display name: a mention in JSON, and an entry in the user cache.
+type User struct {
+	GUID        string `json:"guid"`
+	DisplayName string `json:"displayName"`
+	// Seen is when the user cache last confirmed this entry; zero outside the cache. An empty
+	// DisplayName with a Seen time records an id the server could not resolve.
+	Seen time.Time `json:"seen,omitzero"`
+}
 
 // Comment is a single discussion entry on a work item or pull request. Only ID, Author, Created
 // and Text are always set; the rest depend on what the source API reports.
@@ -20,6 +34,8 @@ type Comment struct {
 	IsDeleted      bool      `json:"isDeleted,omitempty"`
 	LikedBy        []string  `json:"likedBy,omitempty"`
 	URL            string    `json:"url,omitempty"`
+	// Mentions are the users @-mentioned in Text; DisplayName is empty when it could not be resolved.
+	Mentions []User `json:"mentions,omitempty"`
 }
 
 // CommentThread is a pull request discussion thread, optionally anchored to a file line.
@@ -66,4 +82,46 @@ func VisibleThreads(threads []CommentThread) []CommentThread {
 		}
 	}
 	return out
+}
+
+// mentionPattern matches an identity mention as Azure DevOps stores it in Markdown: @<GUID>.
+var mentionPattern = regexp.MustCompile(`@<([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})>`)
+
+// MentionIDs returns the distinct identity ids mentioned in text, lowercased, in order of appearance.
+func MentionIDs(text string) []string {
+	var ids []string
+	for _, m := range mentionPattern.FindAllStringSubmatch(text, -1) {
+		if id := strings.ToLower(m[1]); !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Mentions lists the users mentioned in text, named from names (lowercase id → display name).
+// Each GUID is kept exactly as the text writes it — Azure DevOps stores them uppercase — so a
+// consumer can find "@<"+GUID+">" in the text; duplicates are matched case-insensitively.
+func Mentions(text string, names map[string]string) []User {
+	var users []User
+	for _, m := range mentionPattern.FindAllStringSubmatch(text, -1) {
+		if slices.ContainsFunc(users, func(u User) bool { return strings.EqualFold(u.GUID, m[1]) }) {
+			continue
+		}
+		users = append(users, User{GUID: m[1], DisplayName: names[strings.ToLower(m[1])]})
+	}
+	return users
+}
+
+// ReplaceMentions rewrites each @<GUID> in text as @DisplayName, or as @GUID when the name is
+// unknown. GUIDs compare case-insensitively.
+func ReplaceMentions(text string, users []User) string {
+	return mentionPattern.ReplaceAllStringFunc(text, func(m string) string {
+		id := m[2 : len(m)-1]
+		for _, u := range users {
+			if strings.EqualFold(u.GUID, id) && u.DisplayName != "" {
+				return "@" + u.DisplayName
+			}
+		}
+		return "@" + id
+	})
 }

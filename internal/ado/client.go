@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ville6000/tfs/internal/domain"
 )
 
 // Client talks to one Azure DevOps Server collection.
@@ -26,6 +28,15 @@ type Client struct {
 	http       *http.Client
 	// UserIdentity, when set, is what "@me" resolves to instead of asking the server.
 	UserIdentity string
+	// LoadUsers and UpdateUsers persist the user cache between runs; leaving both nil keeps it in
+	// memory only. UpdateUsers must call fn with the stored entries and save what it returns as
+	// one step that no other process can interleave with. They are supplied by the caller, so this
+	// package does no file I/O of its own.
+	LoadUsers   func() []domain.User
+	UpdateUsers func(fn func(stored []domain.User) []domain.User) error
+
+	usersMu sync.Mutex
+	users   map[string]domain.User // lowercase identity id → cached entry
 
 	meOnce sync.Once
 	me     me
@@ -208,12 +219,17 @@ func (c *Client) do(ctx context.Context, method, u, contentType string, body any
 	if out == nil {
 		return nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("could not read server response: %w", err)
+	}
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(out); err != nil {
 		if strings.Contains(resp.Header.Get("Content-Type"), "html") {
 			return fmt.Errorf("server returned an HTML page instead of JSON; check the collection URL and token")
 		}
 		return fmt.Errorf("could not decode server response: %w", err)
 	}
+	c.observeIdentities(data)
 	return nil
 }
 

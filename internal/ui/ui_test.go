@@ -111,16 +111,18 @@ func TestRenderPullRequestMarks(t *testing.T) {
 }
 
 func TestRenderPullRequestComments(t *testing.T) {
-	pr := domain.PullRequest{ID: 7, Title: "T", Repository: "R"}
-	if out := ansi.Strip(RenderPullRequest(pr, 80, false)); strings.Contains(out, "Comments") {
-		t.Errorf("comments section without --comments:\n%s", out)
+	const guid = "ae5d2e8c-1a2b-4c3d-9e8f-0123456789ab"
+	dana := []domain.User{{GUID: guid, DisplayName: "Dana"}}
+	pr := domain.PullRequest{ID: 7, Title: "T", Repository: "R", Description: "cc @<AE5D2E8C-1A2B-4C3D-9E8F-0123456789AB>", Mentions: dana}
+	if out := ansi.Strip(RenderPullRequest(pr, 80, false)); strings.Contains(out, "Comments") || !strings.Contains(out, "cc @Dana") {
+		t.Errorf("without threads:\n%s", out)
 	}
 
 	pr.Threads = []domain.CommentThread{
 		{ID: 1, Status: "active", FilePath: "/src/main.go", Line: 42, Comments: []domain.Comment{
 			{ID: 1, Author: "Alice", Text: "Why this?", Type: "text"},
 			{ID: 2, Author: "Bob", Text: "Because.\nSecond line.", Type: "text", ParentID: 1},
-			{ID: 3, Author: "Alice", Text: "Thanks", Type: "text", ParentID: 2},
+			{ID: 3, Author: "Alice", Text: "Thanks @<" + guid + ">", Type: "text", ParentID: 2, Mentions: dana},
 			{ID: 4, Author: "Eve", Text: "Orphan", Type: "text", ParentID: 9},
 		}},
 		{ID: 2, Status: "fixed", Resolved: true, Comments: []domain.Comment{{ID: 1, Author: "Carol", Text: "General note", Type: "text"}}},
@@ -129,7 +131,7 @@ func TestRenderPullRequestComments(t *testing.T) {
 	out := ansi.Strip(RenderPullRequest(pr, 80, false))
 	for _, want := range []string{
 		"Comments (2)", "### `/src/main.go:42` · Active", "**Alice**\n\nWhy this?",
-		"> **Bob**\n>\n> Because.\n> Second line.", ">> **Alice**\n>>\n>> Thanks",
+		"> **Bob**\n>\n> Because.\n> Second line.", ">> **Alice**\n>>\n>> Thanks @Dana",
 		"\n**Eve**\n\nOrphan", "### General · Resolved", "General note",
 	} {
 		if !strings.Contains(out, want) {

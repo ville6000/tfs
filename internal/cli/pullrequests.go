@@ -112,14 +112,17 @@ func (a *App) prShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			client, err := a.api()
+			if err != nil {
+				return err
+			}
 			if comments {
-				client, err := a.api()
-				if err != nil {
-					return err
-				}
 				if pr.Threads, err = client.PullRequestThreads(cmd.Context(), pr.Project, pr.Repository, pr.ID); err != nil {
 					return err
 				}
+			}
+			if err := client.ResolveMentions(cmd.Context(), &pr); err != nil {
+				fmt.Fprintln(a.errOut, "warning:", err)
 			}
 			if a.interactive() {
 				return tui.Run(tui.NewPullRequestDetail(a.actions(), pr))

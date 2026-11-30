@@ -266,7 +266,7 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 			fmt.Fprintf(&b, "  %s%s  %s\n", sanitize(r.Name), req, VoteLabel(r.Vote))
 		}
 	}
-	desc := strings.TrimSpace(pr.Description)
+	desc := strings.TrimSpace(domain.ReplaceMentions(pr.Description, pr.Mentions))
 	if desc == "" {
 		desc = "_No description._"
 	}
@@ -363,7 +363,7 @@ func writeComments(b *strings.Builder, comments []domain.Comment) {
 			if at := FormatTime(c.Created); at != "" {
 				head += " · " + at
 			}
-			text := strings.TrimSpace(c.Text)
+			text := strings.TrimSpace(domain.ReplaceMentions(c.Text, c.Mentions))
 			b.WriteString(quote(head+"\n\n"+text, depth) + "\n\n")
 			if c.ID != 0 {
 				walk(c.ID, depth+1)

@@ -121,6 +121,8 @@ type PullRequest struct {
 	// while auto-complete is off.
 	AutoCompleteSetBy string            `json:"autoCompleteSetBy,omitempty"`
 	CompletionOptions CompletionOptions `json:"completionOptions,omitzero"`
+	// Mentions are the users @-mentioned in Description, once resolved.
+	Mentions []User `json:"mentions,omitempty"`
 	// Threads holds the comment threads when they were requested; nil means not fetched, and an
 	// empty list still reaches JSON so "no comments" is distinguishable.
 	Threads []CommentThread `json:"threads,omitzero"`

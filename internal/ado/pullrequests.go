@@ -203,6 +203,7 @@ func (r threadResponse) toDomain() domain.CommentThread {
 	t := domain.CommentThread{
 		ID:        r.ID,
 		Status:    r.Status,
+		Resolved:  domain.ThreadResolved(r.Status),
 		Published: r.PublishedDate.Time,
 		Updated:   r.LastUpdatedDate.Time,
 		IsDeleted: r.IsDeleted,

@@ -24,14 +24,26 @@ type Comment struct {
 
 // CommentThread is a pull request discussion thread, optionally anchored to a file line.
 type CommentThread struct {
-	ID        int       `json:"id"`
-	Status    string    `json:"status,omitempty"`
+	ID     int    `json:"id"`
+	Status string `json:"status,omitempty"`
+	// Resolved reports that Status closes the discussion (see ThreadResolved).
+	Resolved  bool      `json:"resolved"`
 	FilePath  string    `json:"filePath,omitempty"`
 	Line      int       `json:"line,omitempty"`
 	Published time.Time `json:"published,omitzero"`
 	Updated   time.Time `json:"updated,omitzero"`
 	IsDeleted bool      `json:"isDeleted,omitempty"`
 	Comments  []Comment `json:"comments"`
+}
+
+// ThreadResolved reports whether a thread status closes the discussion: fixed (shown as
+// Resolved), wontFix, closed or byDesign.
+func ThreadResolved(status string) bool {
+	switch status {
+	case "fixed", "wontFix", "closed", "byDesign":
+		return true
+	}
+	return false
 }
 
 // VisibleThreads returns the threads worth showing a reader: deleted threads, deleted and

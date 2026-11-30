@@ -26,3 +26,11 @@ func TestVisibleThreads(t *testing.T) {
 		t.Errorf("input mutated: %+v", threads[0].Comments)
 	}
 }
+
+func TestThreadResolved(t *testing.T) {
+	for status, want := range map[string]bool{"fixed": true, "wontFix": true, "closed": true, "byDesign": true, "active": false, "pending": false, "unknown": false, "": false} {
+		if got := ThreadResolved(status); got != want {
+			t.Errorf("%q: got %v", status, got)
+		}
+	}
+}

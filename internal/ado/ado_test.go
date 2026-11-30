@@ -341,8 +341,11 @@ func TestPullRequestThreads(t *testing.T) {
 	if reply := th.Comments[1]; reply.ParentID != 1 || reply.Author != "unknown" || !reply.Created.IsZero() || reply.LikedBy != nil || reply.URL != "" {
 		t.Errorf("minimal comment: %+v", reply)
 	}
-	if left := threads[1]; left.Line != 7 || left.Status != "closed" || !left.Comments[0].IsDeleted || left.Comments[0].Type != "system" {
+	if left := threads[1]; left.Line != 7 || left.Status != "closed" || !left.Resolved || !left.Comments[0].IsDeleted || left.Comments[0].Type != "system" {
 		t.Errorf("left-side thread: %+v", left)
+	}
+	if th.Resolved {
+		t.Error("an active thread is not resolved")
 	}
 	if _, err := c.PullRequestThreads(context.Background(), "P", "R", 0); err == nil {
 		t.Error("expected error for id 0")

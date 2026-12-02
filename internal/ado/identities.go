@@ -300,17 +300,18 @@ func (c *Client) loadUsersLocked() {
 // merges with what is stored — another tfs process may have saved newer names — keeping
 // whichever copy of each entry was seen last, and drops entries not seen for userEviction.
 // UpdateUsers runs that merge and the write as one step, so two processes cannot both start from
-// the old contents and overwrite each other. The caller holds usersMu; lock order is usersMu,
-// then whatever UpdateUsers holds.
+// the old contents and overwrite each other. After a failed save, the next call with entries saves
+// even if they change nothing, because memory already holds what the file lacks. The caller holds
+// usersMu; lock order is usersMu, then whatever UpdateUsers holds.
 func (c *Client) storeUsersLocked(users []domain.User) error {
-	changed := false
+	changed := c.usersUnsaved
 	for _, u := range users {
 		if old, ok := c.users[u.GUID]; !ok || old.DisplayName != u.DisplayName || u.Seen.Sub(old.Seen) > seenRefresh {
 			c.users[u.GUID] = u
 			changed = true
 		}
 	}
-	if !changed || c.UpdateUsers == nil {
+	if len(users) == 0 || !changed || c.UpdateUsers == nil {
 		return nil
 	}
 	var merged map[string]domain.User
@@ -330,6 +331,7 @@ func (c *Client) storeUsersLocked(users []domain.User) error {
 	if merged != nil {
 		c.users = merged
 	}
+	c.usersUnsaved = err != nil
 	if err != nil {
 		return fmt.Errorf("could not save the user cache: %w", err)
 	}

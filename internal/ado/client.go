@@ -35,8 +35,9 @@ type Client struct {
 	LoadUsers   func() []domain.User
 	UpdateUsers func(fn func(stored []domain.User) []domain.User) error
 
-	usersMu sync.Mutex
-	users   map[string]domain.User // lowercase identity id → cached entry
+	usersMu      sync.Mutex
+	users        map[string]domain.User // lowercase identity id → cached entry
+	usersUnsaved bool                   // the last save failed; users holds entries not yet stored
 
 	meOnce sync.Once
 	me     me

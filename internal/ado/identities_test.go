@@ -472,6 +472,40 @@ func TestCacheSaveFailureKeepsNames(t *testing.T) {
 	}
 }
 
+func TestCacheSaveFailureIsRetried(t *testing.T) {
+	const (
+		bob  = "6e5d2e8c-1a2b-4c3d-9e8f-0123456789ab"
+		dana = "7e5d2e8c-1a2b-4c3d-9e8f-0123456789ab"
+	)
+	ctx := context.Background()
+	c, _ := server(t, func(r *http.Request, _ string) (int, any) {
+		if strings.HasSuffix(r.URL.Path, "/_apis/identities") {
+			return 200, map[string]any{"value": []any{map[string]any{"id": dana, "providerDisplayName": "Dana"}}}
+		}
+		return 200, map[string]any{"pullRequestId": 7, "createdBy": map[string]any{"id": bob, "displayName": "Bob"}}
+	})
+	store := (&memStore{fail: errors.New("held by another tfs process")}).attach(c)
+	if _, err := c.GetPullRequest(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	// The same name in the next response is no change, but the save that failed is tried again.
+	store.fail = nil
+	if _, err := c.GetPullRequest(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok := store.get(bob); !ok || b.DisplayName != "Bob" {
+		t.Errorf("failed save not retried: %+v", store.users)
+	}
+
+	// The lookup response is learned from first, and that save's error is discarded; the lookup
+	// itself must still report it.
+	store.fail = errors.New("held by another tfs process")
+	pr := domain.PullRequest{Description: "@<" + dana + ">"}
+	if err := c.ResolveMentions(ctx, &pr); err == nil || !strings.Contains(err.Error(), "could not save the user cache") || pr.Mentions[0].DisplayName != "Dana" {
+		t.Errorf("save failure hidden: %v %+v", err, pr.Mentions)
+	}
+}
+
 func TestResolveMentionsLooksUpInChunks(t *testing.T) {
 	var desc strings.Builder
 	for i := range identityChunk + 1 {

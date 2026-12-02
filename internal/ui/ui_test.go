@@ -184,6 +184,25 @@ func TestRenderStripsTerminalControls(t *testing.T) {
 			t.Errorf("styled=%v: text around the controls should remain:\n%s", styled, plain)
 		}
 	}
+
+	// glamour decodes character references after sanitize has run, so an encoded control must not
+	// come back either. Go's decoder accepts a missing ';' and wraps &#4294967323; around to ESC.
+	enc := "a&#x1b;]52;c;eA==&#7;b &#27[2J c&#4294967323;[2J `&#x1B;]0;x&#x07;` d&&#27;#27;[2J e&\\#27;[2J"
+	pr = domain.PullRequest{ID: 1, Title: "T", Description: enc,
+		Threads: []domain.CommentThread{{ID: 1, Comments: []domain.Comment{{ID: 1, Author: "A", Text: enc}}}}}
+	out := RenderPullRequest(pr, 120, true, false)
+	for _, bad := range []string{"\x1b]", "\x07", "\x1b[2J"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("an encoded control decoded to %q:\n%q", bad, out)
+		}
+	}
+	if plain := ansi.Strip(out); !strings.Contains(plain, "a&#x1b;]52;c;eA==&#7;b") {
+		t.Errorf("encoded controls should show as written:\n%s", plain)
+	}
+	if plain := RenderPullRequest(pr, 120, false, false); !strings.Contains(plain, enc) {
+		t.Errorf("unstyled output should keep the text as written:\n%s", plain)
+	}
+
 	w := domain.WorkItem{ID: 1, Title: "W" + title, AssignedTo: "A" + clear, Tags: "t" + osc52}
 	if out := WorkItemHeader(w); strings.Contains(out, "\x1b]") || strings.Contains(out, "\x07") || strings.Contains(out, "\x1b[2J") {
 		t.Errorf("work item header keeps control sequences: %q", out)

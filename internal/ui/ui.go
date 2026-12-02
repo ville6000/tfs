@@ -3,6 +3,7 @@ package ui
 
 import (
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"regexp"
@@ -162,13 +163,26 @@ func sanitize(s string) string {
 	}, s)
 }
 
+// charRef matches a numeric character reference the way html.UnescapeString reads one: every
+// digit is taken and the closing ';' is optional.
+var charRef = regexp.MustCompile(`&#(?:[xX][0-9a-fA-F]+|[0-9]+);?`)
+
 // RenderMarkdown renders Markdown for the terminal at the given width. When styled is false the
-// Markdown is returned as plain text. Control characters are removed first (see sanitize).
+// Markdown is returned as plain text. Control characters are removed first (see sanitize), and
+// when styled, a character reference that decodes to one is shown as written.
 func RenderMarkdown(md string, width int, styled bool) string {
 	md = sanitize(md)
 	if !styled {
 		return md
 	}
+	// glamour runs html.UnescapeString on text and code spans, which would turn &#x1b; back into
+	// ESC. A reference that decodes to a control has its '&' escaped, so it shows as written.
+	md = charRef.ReplaceAllStringFunc(md, func(ref string) string {
+		if s := html.UnescapeString(ref); sanitize(s) != s {
+			return "&amp;" + ref[1:]
+		}
+		return ref
+	})
 	style := "dark"
 	if s := os.Getenv("GLAMOUR_STYLE"); s != "" {
 		style = s

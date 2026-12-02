@@ -201,9 +201,9 @@ func (d *PullRequestDetail) load() tea.Cmd {
 func (d *PullRequestDetail) fetch(pr domain.PullRequest, seq int) tea.Msg {
 	ctx := context.Background()
 	threads, err := d.act.Client.PullRequestThreads(ctx, pr.Project, pr.Repository, pr.ID)
-	if err == nil {
-		pr.Threads = threads
-	}
+	// Replaced even on failure: pr is a copy sharing the threads on screen, which ResolveMentions
+	// would otherwise write into while the UI reads them.
+	pr.Threads = threads
 	mentionErr := d.act.Client.ResolveMentions(ctx, &pr)
 	return threadsLoadedMsg{screen: d.sid, seq: seq, pr: pr, err: err, mentionErr: mentionErr}
 }

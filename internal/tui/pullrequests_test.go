@@ -160,6 +160,15 @@ func TestPullRequestDetailFetch(t *testing.T) {
 	if view := ansi.Strip(failed.View()); !strings.Contains(view, "Comments could not be loaded") || !strings.Contains(view, "cc @Dana") {
 		t.Errorf("failed fetch view:\n%s", view)
 	}
+
+	// fetch runs off the UI goroutine, so a failed refresh must not write into the comments on screen.
+	shown := pr
+	shown.Threads = []domain.CommentThread{{ID: 1, Comments: []domain.Comment{{ID: 1, Author: "Alice", Text: "ping @<" + guid + ">"}}}}
+	refreshed := NewPullRequestDetail(act, shown)
+	refreshed.fetch(refreshed.pr, refreshed.loadSeq)
+	if m := refreshed.pr.Threads[0].Comments[0].Mentions; m != nil {
+		t.Errorf("a failed refresh wrote into the threads on screen: %+v", m)
+	}
 }
 
 // Approving or setting auto-complete re-reads the pull request without its threads, and may land

@@ -28,10 +28,11 @@ enter details • o open in browser • s set state • a assign to me • w wor
 - **Hierarchy tree** — Epic → Feature → Story → Task in backlog order with assignees, collapsible;
   reorder items and the new order is saved to the server. Ancestors of matches stay visible so the
   tree stays connected.
-- **Pull requests** — list with approval status, view details and reviewers, open, check out the
-  source branch or create a worktree for review, approve, set auto-complete (with the merge type
-  the branch's policies allow), and create a PR for the current branch — on the server (pushing
-  the branch and linking its work item) or via the create-PR page.
+- **Pull requests** — list with approval status, view details, reviewers and comment threads
+  (replies nested under the comment they answer, resolved threads collapsed, @-mentions shown by
+  name), open, check out the source branch or create a worktree for review, approve, set
+  auto-complete (with the merge type the branch's policies allow), and create a PR for the current
+  branch — on the server (pushing the branch and linking its work item) or via the create-PR page.
 - **Builds** — recent runs of your build pipelines (classic and YAML) with live status, each
   build's stages, jobs and tasks with their errors, and task logs.
 - **Releases** — a dashboard of your classic release pipelines showing what is deployed on each
@@ -207,6 +208,7 @@ hyphens — so `-t user-story` means `User Story` and `-s to-do` means `To Do`.
 tfs pr list                                  # active PRs in the project
 tfs pr list --status all --creator alice --repo web
 tfs pr show 4567
+tfs pr show 4567 --comments                  # include comment threads (--json keeps system/deleted ones)
 tfs pr open 4567
 tfs pr checkout 4567                         # fetch and switch to the source branch, up to date
 tfs pr checkout 4567 --worktree              # or a worktree at ../<repo>-pr-4567, up to date
@@ -252,6 +254,17 @@ to approve and set auto-complete, and `m` to set auto-complete (or turn it off w
 `A` and `m` open a form to pick the merge type, from those the policies allow, and whether to
 delete the source branch and complete the linked work items. `pr show` and the detail say when
 auto-complete is on, who set it and how it merges.
+
+The interactive detail view always loads the comment threads; `--comments` adds them to
+`--no-tui` and `--json` output. In JSON each thread carries its raw `status` and a `resolved`
+flag, replies carry `parentId` (absent on top-level comments), and the description and comments
+list the users they @-mention as `mentions: [{"guid", "displayName"}]` — each `guid` written
+exactly as in the text's raw `@<guid>`, and `displayName` empty when the user is unknown. Names
+are kept in `tfs/users.json` under the user cache directory (`$XDG_CACHE_HOME` or `~/.cache` on
+Linux, `~/Library/Caches` on macOS, `%LocalAppData%` on Windows). Every command adds the users
+its server responses show (assignees, authors, reviewers, approvers, …) and corrects names that
+changed, so mentions usually resolve without a lookup. A cached name is checked again after 30
+days, an id the server cannot resolve after a day, and users not seen for 180 days are dropped.
 
 ### Builds
 
@@ -333,33 +346,34 @@ finally the project of the current repository's git remote (`…/{project}/_git/
 
 Lists, the tree, and detail views are interactive when stdin and stdout are a terminal.
 
-| Key            | Action                                  |
-|----------------|-----------------------------------------|
-| `↑`/`↓`, `j`/`k`, `g`/`G`, `pgup`/`pgdn` | move               |
-| `/`            | filter (lists)                          |
-| `enter`        | details                                 |
-| `i`            | new child of the selected work item (tree, details) |
-| `K`/`J`, `shift+↑`/`shift+↓` | move up / down in the backlog (tree) |
-| `o`            | open in browser                         |
-| `y`            | copy URL to clipboard                   |
-| `s`            | set state (work items)                  |
-| `a`            | assign to me (work items)               |
-| `c`            | comment (work items) / checkout (PRs)   |
-| `b`            | create and switch to the work item's branch (list, tree) |
-| `w`            | create worktree                         |
-| `p`            | go to parent (work item details)        |
-| `a` / `x`      | approve / reject a pending release approval (release, my approvals) |
-| `A`            | approve and reject the older releases waiting for the stage (release, my approvals) |
-| `ctrl+s` / `esc` | confirm / cancel (approve and reject confirmations) |
-| `P`            | my pending approvals (release dashboard) |
-| `f`            | next failed task (build)                |
-| `tab`          | switch between stages and work items (release); next section (home) |
-| `shift+tab`    | previous section (home)                 |
-| `←`/`→`, `space`, `e`, `z` | collapse, expand, toggle, expand all, collapse all (tree) |
-| `r`            | refresh                                 |
-| `esc`          | back                                    |
-| `?`            | all keys                                |
-| `q`            | quit                                    |
+| Key                                      | Action                                                                              |
+|------------------------------------------|-------------------------------------------------------------------------------------|
+| `↑`/`↓`, `j`/`k`, `g`/`G`, `pgup`/`pgdn` | move                                                                                |
+| `/`                                      | filter (lists)                                                                      |
+| `enter`                                  | details                                                                             |
+| `i`                                      | new child of the selected work item (tree, details)                                 |
+| `K`/`J`, `shift+↑`/`shift+↓`             | move up / down in the backlog (tree)                                                |
+| `o`                                      | open in browser                                                                     |
+| `y`                                      | copy URL to clipboard                                                               |
+| `s`                                      | set state (work items)                                                              |
+| `a`                                      | assign to me (work items)                                                           |
+| `c`                                      | comment (work items) / checkout (PRs)                                               |
+| `b`                                      | create and switch to the work item's branch (list, tree)                            |
+| `w`                                      | create worktree                                                                     |
+| `p`                                      | go to parent (work item details)                                                    |
+| `a` / `x`                                | approve / reject a pending release approval (release, my approvals)                 |
+| `A`                                      | approve and reject the older releases waiting for the stage (release, my approvals) |
+| `ctrl+s` / `esc`                         | confirm / cancel (approve and reject confirmations)                                 |
+| `P`                                      | my pending approvals (release dashboard)                                            |
+| `f`                                      | next failed task (build)                                                            |
+| `tab`                                    | switch between stages and work items (release); next section (home)                 |
+| `shift+tab`                              | previous section (home)                                                             |
+| `←`/`→`, `space`, `e`, `z`               | collapse, expand, toggle, expand all, collapse all (tree)                           |
+| `e`                                      | show / hide resolved comment threads (PR details)                                   |
+| `r`                                      | refresh                                                                             |
+| `esc`                                    | back                                                                                |
+| `?`                                      | all keys                                                                            |
+| `q`                                      | quit                                                                                |
 
 Use `--no-tui` for static output or `--json` for machine-readable output. Colors are disabled
 automatically when output is piped or `NO_COLOR` is set. Markdown styling follows
@@ -439,7 +453,7 @@ The code is organised as:
 - `internal/keychain` — macOS Keychain storage for the token (Security framework via purego, no cgo)
 - `internal/git`, `internal/browser` — local integrations
 - `internal/tui` — Bubble Tea views; `internal/output` — static tables; `internal/ui` — shared styles
-- `internal/cli` — Cobra commands
+- `internal/cli` — Cobra commands, and the user cache file the REST client is given
 
 Releases are built by GoReleaser when a GitHub release is published (with a new `vX.Y.Z`
 tag): it attaches the binaries to the release and updates the Homebrew cask in

@@ -288,7 +288,7 @@ func (c *Config) Set(name, value string, scope Scope) (string, error) {
 		c.ProjectPath = path
 	}
 	k.set(f, value)
-	return path, writeFile(path, f)
+	return path, WriteJSON(path, f)
 }
 
 // Connection is everything needed to talk to the server.
@@ -407,12 +407,14 @@ func readFile(path string, into *File) error {
 	return nil
 }
 
-func writeFile(path string, f *File) error {
+// WriteJSON atomically writes v as indented JSON to path with mode 0600 (Unix; Windows only has a
+// read-only bit). A missing parent directory is created 0700; an existing one keeps its mode.
+func WriteJSON(path string, v any) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(f, "", "  ")
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}

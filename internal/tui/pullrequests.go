@@ -158,25 +158,84 @@ func (l *PullRequestList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 	return l, cmd
 }
 
-// PullRequestDetail shows one pull request.
+var keyResolved = key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "show resolved"))
+
+type threadsLoadedMsg struct {
+	screen int64
+	// seq identifies the load that produced this message; only the newest load is applied.
+	seq int
+	pr  domain.PullRequest
+	// err means the threads could not be loaded (pr still carries the resolved description
+	// mentions); mentionErr that not every mentioned user could be named.
+	err, mentionErr error
+}
+
+// PullRequestDetail shows one pull request with its comment threads, loading them when the
+// screen opens. Resolved threads start collapsed.
 type PullRequestDetail struct {
-	act   *Actions
-	pr    domain.PullRequest
-	vp    viewport.Model
-	width int
+	sid          int64
+	act          *Actions
+	pr           domain.PullRequest
+	vp           viewport.Model
+	width        int
+	loadErr      error
+	showResolved bool
+	// loadSeq counts loads started; results of an older load are dropped, because two loads in
+	// flight (open, then r) can finish in either order.
+	loadSeq int
 }
 
 // NewPullRequestDetail creates a pull request detail screen.
 func NewPullRequestDetail(act *Actions, pr domain.PullRequest) *PullRequestDetail {
-	return &PullRequestDetail{act: act, pr: pr, vp: viewport.New()}
+	return &PullRequestDetail{sid: nextID(), act: act, pr: pr, vp: viewport.New()}
 }
 
-func (d *PullRequestDetail) Init() tea.Cmd   { return nil }
+func (d *PullRequestDetail) load() tea.Cmd {
+	d.loadSeq++
+	pr, seq := d.pr, d.loadSeq
+	return Busy(fmt.Sprintf("loading comments on !%d", pr.ID), func() tea.Msg { return d.fetch(pr, seq) })
+}
+
+// fetch loads pr's threads and names the users its description and comments mention. Mentions
+// are resolved even when the threads fail, so the description is not left showing raw GUIDs.
+func (d *PullRequestDetail) fetch(pr domain.PullRequest, seq int) tea.Msg {
+	ctx := context.Background()
+	threads, err := d.act.Client.PullRequestThreads(ctx, pr.Project, pr.Repository, pr.ID)
+	// Replaced even on failure: pr is a copy sharing the threads on screen, which ResolveMentions
+	// would otherwise write into while the UI reads them.
+	pr.Threads = threads
+	mentionErr := d.act.Client.ResolveMentions(ctx, &pr)
+	return threadsLoadedMsg{screen: d.sid, seq: seq, pr: pr, err: err, mentionErr: mentionErr}
+}
+
+func (d *PullRequestDetail) render() {
+	content := ui.RenderPullRequest(d.pr, d.width, true, !d.showResolved)
+	switch {
+	case d.loadErr != nil:
+		content += "\n\n" + ui.Danger.Render("Comments could not be loaded: "+d.loadErr.Error())
+	case d.pr.Threads == nil:
+		content += "\n\n" + ui.Muted.Render("Loading comments…")
+	}
+	d.vp.SetContent(content)
+}
+
+func (d *PullRequestDetail) Init() tea.Cmd {
+	d.render()
+	if d.pr.Threads != nil {
+		return nil
+	}
+	return d.load()
+}
+
 func (d *PullRequestDetail) Title() string   { return fmt.Sprintf("!%d", d.pr.ID) }
 func (d *PullRequestDetail) Capturing() bool { return false }
 func (d *PullRequestDetail) View() string    { return d.vp.View() }
 func (d *PullRequestDetail) Help() []key.Binding {
-	return []key.Binding{keyOpen, keyApprove, keyApproveComplete, keyAutoComplete, keyCheckout, keyPRWorktree, keyCopy, keyUp, keyDown}
+	toggle := keyResolved
+	if d.showResolved {
+		toggle.SetHelp("e", "hide resolved")
+	}
+	return []key.Binding{keyOpen, keyApprove, keyApproveComplete, keyAutoComplete, keyCheckout, keyPRWorktree, keyCopy, toggle, keyRefresh, keyUp, keyDown}
 }
 
 func (d *PullRequestDetail) SetSize(w, h int) {
@@ -184,31 +243,58 @@ func (d *PullRequestDetail) SetSize(w, h int) {
 	d.vp.SetHeight(h)
 	if w != d.width {
 		d.width = w
-		d.vp.SetContent(ui.RenderPullRequest(d.pr, w, true))
+		d.render()
 	}
 }
 
 func (d *PullRequestDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
-	if m, ok := msg.(pullRequestChangedMsg); ok {
-		if m.pr.ID == d.pr.ID {
-			d.pr = m.pr
-			d.vp.SetContent(ui.RenderPullRequest(d.pr, d.width, true))
+	switch msg := msg.(type) {
+	case pullRequestChangedMsg:
+		if msg.pr.ID == d.pr.ID {
+			// The pull request is read again without its threads; keep the ones loaded.
+			msg.pr.Threads, msg.pr.Mentions = d.pr.Threads, d.pr.Mentions
+			d.pr = msg.pr
+			d.render()
 		}
 		return d, nil
-	}
-	if km, ok := msg.(tea.KeyPressMsg); ok {
-		if cmd, ok := d.act.reviewKey(km, d.pr); ok {
+	case threadsLoadedMsg:
+		if msg.screen != d.sid || msg.seq != d.loadSeq {
+			return d, nil
+		}
+		// Take only what the load adds: the pull request itself may have changed since it began
+		// (approved, set to auto-complete).
+		d.pr.Mentions = msg.pr.Mentions
+		if msg.err != nil {
+			// Keep the threads already shown.
+			d.loadErr = msg.err
+			d.render()
+			return d, StatusErr(msg.err)
+		}
+		d.pr.Threads, d.loadErr = msg.pr.Threads, nil
+		d.render()
+		if msg.mentionErr != nil {
+			return d, StatusErr(msg.mentionErr)
+		}
+		return d, nil
+	case tea.KeyPressMsg:
+		if cmd, ok := d.act.reviewKey(msg, d.pr); ok {
 			return d, cmd
 		}
 		switch {
-		case key.Matches(km, keyOpen):
+		case key.Matches(msg, keyOpen):
 			return d, d.act.open(d.pr.URL)
-		case key.Matches(km, keyCopy):
+		case key.Matches(msg, keyCopy):
 			return d, copyURL(d.pr.URL)
-		case key.Matches(km, keyCheckout):
+		case key.Matches(msg, keyCheckout):
 			return d, d.act.checkout(d.pr, false)
-		case key.Matches(km, keyPRWorktree):
+		case key.Matches(msg, keyPRWorktree):
 			return d, d.act.checkout(d.pr, true)
+		case key.Matches(msg, keyResolved):
+			d.showResolved = !d.showResolved
+			d.render()
+			return d, nil
+		case key.Matches(msg, keyRefresh):
+			return d, d.load()
 		}
 	}
 	var cmd tea.Cmd

@@ -3,6 +3,7 @@ package ui
 
 import (
 	"fmt"
+	"html"
 	"io"
 	"os"
 	"regexp"
@@ -145,12 +146,43 @@ func HTMLToMarkdown(html, domainURL string) string {
 	return strings.TrimSpace(md)
 }
 
+// sanitize drops C0 and C1 control characters, keeping newline and tab, from text that came from
+// the server. Titles, comments, names and paths are written by other users, and an ESC or BEL
+// left in them drives the viewer's terminal: it can rewrite what is on screen, retitle the
+// window, or replace the clipboard through OSC 52. Styling is added after sanitizing, so the
+// escape sequences lipgloss and glamour emit are unaffected.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// charRef matches a numeric character reference the way html.UnescapeString reads one: every
+// digit is taken and the closing ';' is optional.
+var charRef = regexp.MustCompile(`&#(?:[xX][0-9a-fA-F]+|[0-9]+);?`)
+
 // RenderMarkdown renders Markdown for the terminal at the given width. When styled is false the
-// Markdown is returned as plain text.
+// Markdown is returned as plain text. Control characters are removed first (see sanitize), and
+// when styled, a character reference that decodes to one is shown as written.
 func RenderMarkdown(md string, width int, styled bool) string {
+	md = sanitize(md)
 	if !styled {
 		return md
 	}
+	// glamour runs html.UnescapeString on text and code spans, which would turn &#x1b; back into
+	// ESC. A reference that decodes to a control has its '&' escaped, so it shows as written.
+	md = charRef.ReplaceAllStringFunc(md, func(ref string) string {
+		if s := html.UnescapeString(ref); sanitize(s) != s {
+			return "&amp;" + ref[1:]
+		}
+		return ref
+	})
 	style := "dark"
 	if s := os.Getenv("GLAMOUR_STYLE"); s != "" {
 		style = s
@@ -171,20 +203,20 @@ func RenderMarkdown(md string, width int, styled bool) string {
 // WorkItemHeader renders the title and metadata lines of a work item.
 func WorkItemHeader(w domain.WorkItem) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("#%d", w.ID)), Bold.Render(w.Title))
+	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("#%d", w.ID)), Bold.Render(sanitize(w.Title)))
 	meta := []string{
-		TypeStyle(w.Type).Render(w.Type),
-		StateStyle(w.State).Render(w.State),
-		"assigned: " + OrDash(w.AssignedTo),
+		TypeStyle(w.Type).Render(sanitize(w.Type)),
+		StateStyle(w.State).Render(sanitize(w.State)),
+		"assigned: " + OrDash(sanitize(w.AssignedTo)),
 	}
 	if w.HasParent() {
 		meta = append(meta, fmt.Sprintf("parent: #%d", w.ParentID))
 	}
 	if w.Tags != "" {
-		meta = append(meta, "tags: "+w.Tags)
+		meta = append(meta, "tags: "+sanitize(w.Tags))
 	}
 	b.WriteString(strings.Join(meta, Muted.Render("  ·  ")) + "\n")
-	b.WriteString(Muted.Render(w.URL))
+	b.WriteString(Muted.Render(sanitize(w.URL)))
 	return b.String()
 }
 
@@ -221,10 +253,11 @@ func RenderWorkItem(d domain.WorkItemDetail, collection string, width int, style
 	return WorkItemHeader(d.WorkItem) + "\n\n" + RenderMarkdown(WorkItemMarkdown(d, collection), width, styled)
 }
 
-// RenderPullRequest renders a full pull request view.
-func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
+// RenderPullRequest renders a full pull request view; collapseResolved shows resolved comment
+// threads as their heading only.
+func RenderPullRequest(pr domain.PullRequest, width int, styled, collapseResolved bool) string {
 	var b strings.Builder
-	title := Bold.Render(pr.Title)
+	title := Bold.Render(sanitize(pr.Title))
 	if pr.IsDraft {
 		title += Muted.Render(" [draft]")
 	}
@@ -232,12 +265,12 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 		title += Danger.Render(" [conflicts]")
 	}
 	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("!%d", pr.ID)), title)
-	fmt.Fprintf(&b, "%s  %s → %s\n", Accent.Render(pr.Repository), pr.SourceBranch, pr.TargetBranch)
-	fmt.Fprintf(&b, "%s  ·  %s  ·  by %s  ·  %s\n", pr.Status, ApprovalStyle(pr.Approval).Render(pr.Approval.String()), pr.CreatedBy, FormatTime(pr.Created))
+	fmt.Fprintf(&b, "%s  %s → %s\n", Accent.Render(sanitize(pr.Repository)), sanitize(pr.SourceBranch), sanitize(pr.TargetBranch))
+	fmt.Fprintf(&b, "%s  ·  %s  ·  by %s  ·  %s\n", sanitize(pr.Status), ApprovalStyle(pr.Approval).Render(pr.Approval.String()), sanitize(pr.CreatedBy), FormatTime(pr.Created))
 	if pr.HasAutoComplete() {
-		fmt.Fprintf(&b, "%s %s  ·  set by %s\n", OK.Render("auto-complete:"), pr.CompletionOptions.Summary(), pr.AutoCompleteSetBy)
+		fmt.Fprintf(&b, "%s %s  ·  set by %s\n", OK.Render("auto-complete:"), sanitize(pr.CompletionOptions.Summary()), sanitize(pr.AutoCompleteSetBy))
 	}
-	b.WriteString(Muted.Render(pr.URL) + "\n")
+	b.WriteString(Muted.Render(sanitize(pr.URL)) + "\n")
 	if len(pr.Reviewers) > 0 {
 		b.WriteString("\n" + Header.Render("Reviewers") + "\n")
 		for _, r := range pr.Reviewers {
@@ -245,15 +278,135 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled bool) string {
 			if r.IsRequired {
 				req = Muted.Render(" (required)")
 			}
-			fmt.Fprintf(&b, "  %s%s  %s\n", r.Name, req, VoteLabel(r.Vote))
+			fmt.Fprintf(&b, "  %s%s  %s\n", sanitize(r.Name), req, VoteLabel(r.Vote))
 		}
 	}
-	desc := strings.TrimSpace(pr.Description)
+	desc := strings.TrimSpace(domain.ReplaceMentions(pr.Description, pr.Mentions))
 	if desc == "" {
 		desc = "_No description._"
 	}
+	if pr.Threads != nil {
+		desc += "\n\n" + ThreadsMarkdown(pr.Threads, collapseResolved)
+	}
 	b.WriteString("\n" + RenderMarkdown(desc, width, styled))
 	return b.String()
+}
+
+// threadStatusLabels are the web UI's names for thread statuses.
+var threadStatusLabels = map[string]string{
+	"active": "Active", "pending": "Pending", "fixed": "Resolved", "wontFix": "Won't fix",
+	"closed": "Closed", "byDesign": "By design",
+}
+
+// ThreadsMarkdown renders the visible pull request comment threads as Markdown, each reply quoted
+// under the comment it answers. collapseResolved shows resolved threads as their heading only.
+func ThreadsMarkdown(threads []domain.CommentThread, collapseResolved bool) string {
+	visible := domain.VisibleThreads(threads)
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Comments (%d)\n\n", len(visible))
+	if len(visible) == 0 {
+		b.WriteString("_No comments._\n")
+	}
+	for i, t := range visible {
+		if i > 0 {
+			b.WriteString("---\n\n")
+		}
+		where := "General"
+		if t.FilePath != "" {
+			where = t.FilePath
+			if t.Line > 0 {
+				where += fmt.Sprintf(":%d", t.Line)
+			}
+			// A code span keeps Markdown from reading __init__ or *b* in a path as emphasis.
+			where = codeSpan(where)
+		}
+		if t.Status != "" && t.Status != "unknown" {
+			label := threadStatusLabels[t.Status]
+			if label == "" {
+				label = t.Status
+			}
+			where += " · " + label
+		}
+		b.WriteString("### " + where + "\n\n")
+		if collapseResolved && t.Resolved {
+			if n := len(t.Comments); n == 1 {
+				b.WriteString("_1 comment hidden_\n\n")
+			} else {
+				fmt.Fprintf(&b, "_%d comments hidden_\n\n", n)
+			}
+			continue
+		}
+		writeComments(&b, t.Comments)
+	}
+	return b.String()
+}
+
+// codeSpan wraps s in a Markdown code span whose fence is one backtick longer than the longest
+// backtick run inside s. CommonMark closes a span at the first run matching its fence, so a fixed
+// single backtick broke on a path such as a`b.md; the spaces added around such content are
+// stripped by the renderer.
+func codeSpan(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if longest > 0 {
+		return fence + " " + s + " " + fence
+	}
+	return fence + s + fence
+}
+
+// writeComments writes a thread's comments as a reply tree, each reply quoted one level deeper
+// than the comment it answers. A reply whose parent is hidden (deleted or system) starts a branch.
+func writeComments(b *strings.Builder, comments []domain.Comment) {
+	shown := make(map[int]bool, len(comments))
+	for _, c := range comments {
+		if c.ID != 0 {
+			shown[c.ID] = true
+		}
+	}
+	children := map[int][]domain.Comment{}
+	for _, c := range comments {
+		p := c.ParentID
+		if !shown[p] || p == c.ID {
+			p = 0
+		}
+		children[p] = append(children[p], c)
+	}
+	var walk func(parent, depth int)
+	walk = func(parent, depth int) {
+		for _, c := range children[parent] {
+			head := "**" + c.Author + "**"
+			if at := FormatTime(c.Created); at != "" {
+				head += " · " + at
+			}
+			text := strings.TrimSpace(domain.ReplaceMentions(c.Text, c.Mentions))
+			b.WriteString(quote(head+"\n\n"+text, depth) + "\n\n")
+			if c.ID != 0 {
+				walk(c.ID, depth+1)
+			}
+		}
+	}
+	walk(0, 0)
+}
+
+// quote prefixes every line of s with depth Markdown blockquote markers.
+func quote(s string, depth int) string {
+	if depth == 0 {
+		return s
+	}
+	prefix := strings.Repeat(">", depth) + " "
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(prefix+l, " ")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // FormatTime renders a timestamp in local time, or "" for the zero time.

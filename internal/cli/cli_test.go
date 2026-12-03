@@ -178,6 +178,73 @@ func TestWorkItemRichText(t *testing.T) {
 	}
 }
 
+func TestPullRequestShowComments(t *testing.T) {
+	const guid = "ae5d2e8c-1a2b-4c3d-9e8f-0123456789ab"
+	var paths []string
+	noThreads := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/threads"):
+			threads := []any{map[string]any{"id": 3, "status": "fixed", "comments": []any{map[string]any{
+				"id": 1, "content": "Nice @<" + guid + ">", "commentType": "text", "author": map[string]string{"displayName": "Alice"}}}}}
+			if noThreads {
+				threads = []any{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"value": threads})
+		case strings.HasSuffix(r.URL.Path, "/_apis/identities"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"value": []any{map[string]any{"id": guid, "providerDisplayName": "Dana"}}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"pullRequestId": 7, "title": "T", "status": "active", "description": "cc @<" + guid + ">",
+				"repository": map[string]any{"name": "Repo", "project": map[string]string{"name": "P"}}})
+		}
+	}))
+	defer srv.Close()
+
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", t.TempDir()) // os.UserCacheDir on Windows
+	t.Setenv("TFS_PAT", "x")
+	t.Setenv("TFS_ALLOW_INSECURE", "1")
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runCLI(t, "pr", "show", "7", "--json")
+	if err != nil || strings.Contains(out, `"threads"`) || !strings.Contains(out, `"guid": "`+guid+`"`) || !strings.Contains(out, `"displayName": "Dana"`) {
+		t.Errorf("without --comments: %v\n%s", err, out)
+	}
+	if len(paths) != 2 || paths[1] != "/Col/_apis/identities" {
+		t.Errorf("paths: %v", paths)
+	}
+
+	// Dana is in the user cache now, so this run asks for the threads only.
+	paths = nil
+	out, err = runCLI(t, "pr", "show", "7", "--json", "--comments")
+	if err != nil || !strings.Contains(out, `"text": "Nice @<`+guid+`>"`) || !strings.Contains(out, `"resolved": true`) || strings.Count(out, `"displayName": "Dana"`) != 2 {
+		t.Errorf("json with --comments: %v\n%s", err, out)
+	}
+	if len(paths) != 2 || paths[1] != "/Col/P/_apis/git/repositories/Repo/pullRequests/7/threads" {
+		t.Errorf("paths: %v", paths)
+	}
+
+	out, err = runCLI(t, "pr", "show", "7", "--no-tui", "--comments")
+	if err != nil || !strings.Contains(out, "Comments (1)") || !strings.Contains(out, "Nice @Dana") || !strings.Contains(out, "cc @Dana") || !strings.Contains(out, "General · Resolved") {
+		t.Errorf("text with --comments: %v\n%s", err, out)
+	}
+
+	noThreads = true
+	out, err = runCLI(t, "pr", "show", "7", "--json", "--comments")
+	if err != nil || !strings.Contains(out, `"threads": []`) {
+		t.Errorf("fetched but empty threads should stay in JSON: %v\n%s", err, out)
+	}
+}
+
 func TestParseID(t *testing.T) {
 	for in, want := range map[string]int{"12": 12, "#12": 12, "!7": 7} {
 		if got, err := parseID(in); err != nil || got != want {

@@ -442,6 +442,13 @@ type commentResponse struct {
 	CreatedBy   struct {
 		DisplayName string `json:"displayName"`
 	} `json:"createdBy"`
+	ModifiedDate apiTime `json:"modifiedDate"`
+	ModifiedBy   struct {
+		DisplayName string `json:"displayName"`
+	} `json:"modifiedBy"`
+	Version   int    `json:"version"`
+	IsDeleted bool   `json:"isDeleted"`
+	URL       string `json:"url"`
 }
 
 func (r commentResponse) toDomain() domain.Comment {
@@ -449,7 +456,11 @@ func (r commentResponse) toDomain() domain.Comment {
 	if author == "" {
 		author = "unknown"
 	}
-	return domain.Comment{ID: r.ID, Author: author, Created: r.CreatedDate.Time, Text: r.Text}
+	return domain.Comment{
+		ID: r.ID, Author: author, Created: r.CreatedDate.Time, Text: r.Text,
+		Updated: r.ModifiedDate.Time, ModifiedBy: r.ModifiedBy.DisplayName, Version: r.Version,
+		IsDeleted: r.IsDeleted, URL: r.URL,
+	}
 }
 
 func (c *Client) commentsURL(project string, id int) string {

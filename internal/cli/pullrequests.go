@@ -102,7 +102,8 @@ func (a *App) pickPullRequest(ctx context.Context, args []string, title string) 
 }
 
 func (a *App) prShowCmd() *cobra.Command {
-	return &cobra.Command{
+	var comments bool
+	cmd := &cobra.Command{
 		Use:   "show [id]",
 		Short: "Show a pull request (picker when id is omitted)",
 		Args:  cobra.MaximumNArgs(1),
@@ -112,7 +113,20 @@ func (a *App) prShowCmd() *cobra.Command {
 				return err
 			}
 			if a.interactive() {
+				// The detail screen loads the comment threads and mentioned users itself.
 				return tui.Run(tui.NewPullRequestDetail(a.actions(), pr))
+			}
+			client, err := a.api()
+			if err != nil {
+				return err
+			}
+			if comments {
+				if pr.Threads, err = client.PullRequestThreads(cmd.Context(), pr.Project, pr.Repository, pr.ID); err != nil {
+					return err
+				}
+			}
+			if err := client.ResolveMentions(cmd.Context(), &pr); err != nil {
+				fmt.Fprintln(a.errOut, "warning:", err)
 			}
 			if a.jsonOut {
 				return output.JSON(a.out, pr)
@@ -121,10 +135,12 @@ func (a *App) prShowCmd() *cobra.Command {
 			if width == 0 {
 				width = 100
 			}
-			ui.Println(a.out, ui.RenderPullRequest(pr, width, a.styled()))
+			ui.Println(a.out, ui.RenderPullRequest(pr, width, a.styled(), false))
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&comments, "comments", false, "include comment threads (the interactive view always shows them)")
+	return cmd
 }
 
 func (a *App) prOpenCmd() *cobra.Command {

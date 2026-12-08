@@ -28,6 +28,8 @@ enter details • o open in browser • s set state • a assign to me • w wor
 - **Hierarchy tree** — Epic → Feature → Story → Task in backlog order with assignees, collapsible;
   reorder items and the new order is saved to the server. Ancestors of matches stay visible so the
   tree stays connected.
+- **Backlog progress** — epics and features with how many of their features and stories are done,
+  e.g. an epic with 2/5 features done.
 - **Pull requests** — list with approval status, view details, reviewers and comment threads
   (replies nested under the comment they answer, resolved threads collapsed, @-mentions shown by
   name), open, check out the source branch or create a worktree for review, approve, set
@@ -99,7 +101,7 @@ defined** scopes and grant only what you use:
 
 | Scope                      | Needed for                                                |
 |----------------------------|-----------------------------------------------------------|
-| Work Items — Read & write  | `wi …`, `board open` (Read is enough for list/show/tree)  |
+| Work Items — Read & write  | `wi …`, `board open` (Read is enough for list/show/tree/progress) |
 | Identity — Read            | finding pull requests assigned to your groups on the home screen |
 | Code — Read                | `pr …`                                                    |
 | Code — Read & write        | `pr create --submit`, `pr approve`, `pr autocomplete`, `n` `a` `A` `m` in the PR views |
@@ -158,6 +160,8 @@ tfs wi tree                                  # whole project hierarchy
 tfs wi tree 1234                             # an item and its ancestors
 tfs wi tree -T task -S removed               # deny-lists: --no-type / --no-state
 tfs wi tree --board "Team A"                 # only items on a team's board (--team works too)
+tfs wi progress                              # epics and features with how many children are done
+tfs wi progress --board "Team A" --all       # a team's board, finished epics and features too
 tfs wi show 1234                             # details; omit the id to pick from a list
 tfs wi open 1234
 tfs wi create -t bug --title "Login fails" --parent 1200 -a @me
@@ -198,6 +202,25 @@ whole project again.
 
 By default lists and the project tree hide `Closed` and `Removed` items; the tree also hides
 Test Cases, Plans and Suites unless you ask for them with `--type`.
+
+`wi progress` shows the project's epics and features as a tree, each with a bar and a count of
+its children that are done, like the web backlog's "Progress by Features" and "Progress by User
+Stories" rollups:
+
+```
+#12 Epic [Active] Login and accounts            ████░░░░░░ 2/5 features · Alice Smith
+├── #20 Feature [Active] Sign in with SSO       ████░░░░░░ 3/7 stories
+└── #21 Feature [New] Password reset            no stories
+```
+
+An epic counts its features and a feature its user stories (Product Backlog Items in Scrum,
+Requirements in CMMI; in Basic, which has no features, an epic counts its issues). A child is
+done when its state is in the Completed category of your process, such as `Closed` or `Done`;
+`Removed` children are not counted. Finished epics and features are hidden but still counted
+in their parent's progress; `--all` shows them. With `--team` (or the configured `team`), only the
+epics and features on that team's board are listed, and all their children are counted wherever
+they are. The view has the tree's keys; press `r` to refresh the counts after changing a state.
+`--json` adds a `progress` object (`done`, `total`, `unit`) to each epic and feature.
 
 **Slugs**: type and state filters accept slugs — the name lower-cased with spaces replaced by
 hyphens — so `-t user-story` means `User Story` and `-s to-do` means `To Do`.

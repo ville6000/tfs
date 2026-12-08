@@ -515,21 +515,49 @@ func (c *Client) AddComment(ctx context.Context, id int, text string) (domain.Co
 	return r.toDomain(), nil
 }
 
-// TypeStates lists the states defined for a work item type, in workflow order.
-func (c *Client) TypeStates(ctx context.Context, project, workItemType string) ([]string, error) {
+type typeState struct {
+	Name     string `json:"name"`
+	Category string `json:"category"`
+}
+
+// typeStates lists the states defined for a work item type, in workflow order.
+func (c *Client) typeStates(ctx context.Context, project, workItemType string) ([]typeState, error) {
 	var payload struct {
-		Value []struct {
-			Name string `json:"name"`
-		} `json:"value"`
+		Value []typeState `json:"value"`
 	}
 	u := c.url(fmt.Sprintf("/%s/_apis/wit/workitemtypes/%s/states", seg(project), seg(workItemType)),
 		url.Values{"api-version": {c.apiVersion + "-preview.1"}})
 	if err := c.get(ctx, u, &payload); err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(payload.Value))
-	for _, s := range payload.Value {
+	return payload.Value, nil
+}
+
+// TypeStates lists the states defined for a work item type, in workflow order.
+func (c *Client) TypeStates(ctx context.Context, project, workItemType string) ([]string, error) {
+	states, err := c.typeStates(ctx, project, workItemType)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(states))
+	for _, s := range states {
 		out = append(out, s.Name)
+	}
+	return out, nil
+}
+
+// StateCategories maps a work item type's states to their categories: Proposed, InProgress,
+// Resolved, Completed or Removed.
+func (c *Client) StateCategories(ctx context.Context, project, workItemType string) (map[string]string, error) {
+	states, err := c.typeStates(ctx, project, workItemType)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(states))
+	for _, s := range states {
+		if s.Category != "" {
+			out[s.Name] = s.Category
+		}
 	}
 	return out, nil
 }

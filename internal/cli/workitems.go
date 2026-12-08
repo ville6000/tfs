@@ -35,6 +35,12 @@ func (f *filterFlags) register(cmd *cobra.Command) {
 	fl.BoolVar(&f.all, "all", false, "include every state (default hides Closed and Removed)")
 	fl.BoolVar(&f.open, "open", false, "only open items (not Resolved/Closed/Done/Completed/Removed)")
 	fl.BoolVar(&f.resolved, "resolved", false, "only finished items (Resolved/Closed/Done/Completed)")
+	f.registerScope(cmd)
+}
+
+// registerScope registers --top and --team (alias --board).
+func (f *filterFlags) registerScope(cmd *cobra.Command) {
+	fl := cmd.Flags()
 	fl.IntVarP(&f.top, "top", "n", domain.MaxWorkItemTop, fmt.Sprintf("maximum items to fetch (1-%d)", domain.MaxWorkItemTop))
 	fl.StringVar(&f.team, "team", "", "only items on this team's board (alias --board; default: the team config; --team= for the whole project)")
 	fl.SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
@@ -83,9 +89,9 @@ func (a *App) workItemCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "wi",
 		Aliases: []string{"workitem", "workitems"},
-		Short:   "Work items: list, tree, show, create, update, comment, branch, worktree",
+		Short:   "Work items: list, tree, progress, show, create, update, comment, branch, worktree",
 	}
-	cmd.AddCommand(a.wiListCmd(), a.wiTreeCmd(), a.wiShowCmd(), a.wiOpenCmd(), a.wiCreateCmd(),
+	cmd.AddCommand(a.wiListCmd(), a.wiTreeCmd(), a.wiProgressCmd(), a.wiShowCmd(), a.wiOpenCmd(), a.wiCreateCmd(),
 		a.wiUpdateCmd(), a.wiCommentCmd(), a.wiBranchCmd(), a.wiWorktreeCmd())
 	return cmd
 }
@@ -232,46 +238,136 @@ Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 					actions.Team = func(context.Context, string) (string, error) { return team, nil }
 				}
 				load = func(ctx context.Context) (domain.Tree, error) {
-					if q.Scope == nil {
-						scope, err := teamScope(ctx, client, project, team)
-						if err != nil {
-							return domain.Tree{}, err
-						}
-						q.Scope = scope
-					}
-					// Siblings follow the backlog order when the server reports which field holds
-					// it; otherwise they fall back to id order and cannot be reordered.
-					if q.OrderField == "" {
-						q.OrderField, _ = client.BacklogOrderField(ctx, project, team)
-					}
-					items, err := client.ListHierarchy(ctx, q)
-					if err != nil {
-						return domain.Tree{}, err
-					}
-					tree := domain.BuildForest(items, filter)
-					tree.Ordered = q.OrderField != ""
-					return tree, nil
+					return projectTree(ctx, client, &q, team, filter)
 				}
 			}
-			if a.interactive() {
-				return tui.Run(tui.NewTreeView(title, actions, load))
-			}
-			tree, err := load(ctx)
-			if err != nil {
-				return err
-			}
-			if a.jsonOut {
-				return output.JSON(a.out, tree)
-			}
-			if tree.IsEmpty() {
-				fmt.Fprintln(a.errOut, "No work items match.")
-				return nil
-			}
-			output.Tree(a.out, tree)
-			return nil
+			return a.showTree(ctx, title, actions, load)
 		},
 	}
 	f.register(cmd)
+	return cmd
+}
+
+// projectTree loads the hierarchy of the items q matches in its project, limited to the board
+// of team when it is set. Siblings follow the backlog order when the server reports which field
+// holds it; otherwise they fall back to id order and cannot be reordered. q keeps the board's
+// scope and the order field for reloads.
+func projectTree(ctx context.Context, client *ado.Client, q *domain.WorkItemQuery, team string, filter domain.Filter) (domain.Tree, error) {
+	if q.Scope == nil {
+		scope, err := teamScope(ctx, client, q.Project, team)
+		if err != nil {
+			return domain.Tree{}, err
+		}
+		q.Scope = scope
+	}
+	if q.OrderField == "" {
+		q.OrderField, _ = client.BacklogOrderField(ctx, q.Project, team)
+	}
+	items, err := client.ListHierarchy(ctx, *q)
+	if err != nil {
+		return domain.Tree{}, err
+	}
+	tree := domain.BuildForest(items, filter)
+	tree.Ordered = q.OrderField != ""
+	return tree, nil
+}
+
+// showTree shows the tree load returns: interactive in a terminal, else as text or JSON.
+func (a *App) showTree(ctx context.Context, title string, actions *tui.Actions, load func(context.Context) (domain.Tree, error)) error {
+	if a.interactive() {
+		return tui.Run(tui.NewTreeView(title, actions, load))
+	}
+	tree, err := load(ctx)
+	if err != nil {
+		return err
+	}
+	if a.jsonOut {
+		return output.JSON(a.out, tree)
+	}
+	if tree.IsEmpty() {
+		fmt.Fprintln(a.errOut, "No work items match.")
+		return nil
+	}
+	output.Tree(a.out, tree)
+	return nil
+}
+
+func (a *App) wiProgressCmd() *cobra.Command {
+	var f filterFlags
+	cmd := &cobra.Command{
+		Use:   "progress",
+		Short: "Show epics and features with how many of their features and stories are done",
+		Long: `Show the project's epics and features with their progress: how many of an epic's
+features, and of a feature's user stories (Product Backlog Items in Scrum, Requirements in
+CMMI), are done.
+
+A child is done once its state is in the Completed category, such as Closed or Done; Removed
+children are not counted. As on the web backlog, finished (done or removed) epics and features
+are hidden but still counted; --all shows them too. With --team (alias --board) only the epics and
+features on that team's board are shown, and their children are counted wherever they are.`,
+		Example: `  tfs wi progress
+  tfs wi progress --board "Team A"
+  tfs wi progress --all --json`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			client, err := a.api()
+			if err != nil {
+				return err
+			}
+			project, err := a.resolveProject(ctx)
+			if err != nil {
+				return err
+			}
+			q := domain.WorkItemQuery{Project: project, Top: f.top}
+			if err := q.Validate(); err != nil {
+				return err
+			}
+			team, err := f.scopeTeam(cmd, a)
+			if err != nil {
+				return err
+			}
+			actions := a.actions()
+			title := project + " progress"
+			if team != "" {
+				title = project + " · " + team + " progress"
+				actions.Team = func(context.Context, string) (string, error) { return team, nil }
+			}
+			// The process names the levels and their states, which are read once: without its
+			// categories, the standard processes' names are used.
+			var levels []domain.ProgressLevel
+			var states domain.StateSplits
+			var filter domain.Filter
+			load := func(ctx context.Context) (domain.Tree, error) {
+				if levels == nil {
+					cats, err := client.TypeCategories(ctx, project)
+					if err != nil {
+						cats = nil
+					}
+					levels = domain.ProgressLevels(cats)
+					states = client.SplitStates(ctx, project, domain.ProgressTypes(levels, true))
+					q.Types = domain.ProgressTypes(levels, false)
+					if !f.all {
+						q.ExcludedStates = states.Finished(q.Types)
+					}
+					filter = domain.NewFilter(q.Types, nil, nil, q.ExcludedStates)
+				}
+				tree, err := projectTree(ctx, client, &q, team, filter)
+				if err != nil {
+					return domain.Tree{}, err
+				}
+				progress, err := client.BacklogProgress(ctx, project, tree.Items(), levels, states)
+				if err != nil {
+					return domain.Tree{}, err
+				}
+				tree.SetProgress(progress)
+				return tree, nil
+			}
+			return a.showTree(ctx, title, actions, load)
+		},
+	}
+	cmd.Flags().BoolVar(&f.all, "all", false, "also show finished (done or removed) epics and features")
+	f.registerScope(cmd)
 	return cmd
 }
 

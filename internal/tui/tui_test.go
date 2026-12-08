@@ -217,6 +217,53 @@ func TestTreeAssigneeColumn(t *testing.T) {
 	}
 }
 
+func TestTreeProgressColumn(t *testing.T) {
+	tree := domain.BuildForest([]domain.WorkItem{
+		{ID: 1, Type: "Epic", Title: "Short", AssignedTo: "Alice"},
+		{ID: 2, Type: "Feature", Title: "A much longer feature title", ParentID: 1, AssignedTo: "Bob"},
+		{ID: 3, Type: "Feature", Title: "Empty", ParentID: 1},
+	}, domain.NewFilter(nil, nil, nil, nil))
+	tree.SetProgress(map[int]domain.Progress{
+		1: {Done: 1, Total: 2, Unit: "features"},
+		2: {Done: 3, Total: 12, Unit: "stories"},
+		3: {Unit: "stories"},
+	})
+	tv := NewTreeView("t", &Actions{}, nil)
+	tv.SetSize(120, 10)
+	tv.Update(treeLoadedMsg{screen: tv.id, tree: tree})
+	lines := strings.Split(ansi.Strip(tv.View()), "\n")
+	col := func(line, s string) int {
+		i := strings.Index(line, s)
+		if i < 0 {
+			return -1
+		}
+		return ansi.StringWidth(line[:i])
+	}
+	if p1, p2, p3 := col(lines[0], "1/2 features"), col(lines[1], "3/12 stories"), col(lines[2], "no stories"); p1 < 0 || p1 != p2 || p3 != col(lines[0], "█") {
+		t.Fatalf("progress not aligned (%d, %d, %d):\n%s", p1, p2, p3, strings.Join(lines, "\n"))
+	}
+	if a, b := col(lines[0], "Alice"), col(lines[1], "Bob"); a < 0 || a != b || a < col(lines[1], "stories") {
+		t.Fatalf("assignees should line up after the progress (%d, %d):\n%s", a, b, strings.Join(lines, "\n"))
+	}
+
+	// Narrow: titles are truncated first, then the assignees go, and the progress stays.
+	tv.SetSize(60, 10)
+	lines = strings.Split(ansi.Strip(tv.View()), "\n")
+	if !strings.HasSuffix(lines[1], "3/12 stories  Bob") || !strings.Contains(lines[1], "…") {
+		t.Errorf("narrow line: %q", lines[1])
+	}
+	tv.SetSize(50, 10)
+	lines = strings.Split(ansi.Strip(tv.View()), "\n")
+	if strings.Contains(lines[1], "Bob") || !strings.HasSuffix(lines[1], "3/12 stories") {
+		t.Errorf("narrower line: %q", lines[1])
+	}
+	tv.SetSize(30, 10)
+	lines = strings.Split(ansi.Strip(tv.View()), "\n")
+	if !strings.Contains(lines[1], "#2") || !strings.Contains(lines[1], "██") {
+		t.Errorf("very narrow line should keep the id and some progress: %q", lines[1])
+	}
+}
+
 func orderedTree() domain.Tree {
 	tree := domain.BuildForest([]domain.WorkItem{
 		{ID: 1, Type: "Epic", Title: "A", Order: 10, Project: "P"},

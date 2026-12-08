@@ -130,8 +130,47 @@ func TreeAssignee(n *domain.TreeNode) string {
 // NoParentLabel is the heading for parentless non-Epic items.
 const NoParentLabel = "No parent"
 
-// Tree prints a work item hierarchy.
+// progressBarWidth is the width of a progress bar in cells.
+const progressBarWidth = 10
+
+// TreeProgress renders a node's progress as a bar and a count such as "2/5 features", or ""
+// when the node has none. Ancestors that only connect matches are dimmed like the rest of
+// their line.
+func TreeProgress(n *domain.TreeNode) string {
+	p := n.Progress
+	if p == nil {
+		return ""
+	}
+	if p.Total == 0 {
+		return ui.Muted.Render("no " + p.Unit)
+	}
+	filled := p.Done * progressBarWidth / p.Total
+	switch {
+	case p.Done > 0 && filled == 0:
+		filled = 1
+	case p.Done < p.Total && filled == progressBarWidth:
+		filled--
+	}
+	done := strings.Repeat("█", filled)
+	rest := strings.Repeat("░", progressBarWidth-filled)
+	count := fmt.Sprintf("%d/%d %s", p.Done, p.Total, p.Unit)
+	if !n.Matches {
+		return ui.Muted.Render(done + rest + " " + count)
+	}
+	if p.Done == p.Total {
+		count = ui.OK.Render(count)
+	}
+	return ui.OK.Render(done) + ui.Muted.Render(rest) + " " + count
+}
+
+// Tree prints a work item hierarchy. When nodes carry progress, it is aligned in a column
+// after the titles.
 func Tree(w io.Writer, t domain.Tree) {
+	type row struct {
+		left string
+		node *domain.TreeNode // nil for the "No parent" heading
+	}
+	var rows []row
 	var walk func(nodes []*domain.TreeNode, prefix string)
 	walk = func(nodes []*domain.TreeNode, prefix string) {
 		for i, n := range nodes {
@@ -139,17 +178,35 @@ func Tree(w io.Writer, t domain.Tree) {
 			if i == len(nodes)-1 {
 				branch, next = "└── ", "    "
 			}
-			lipgloss.Fprintln(w, ui.Muted.Render(prefix+branch)+TreeLine(n)+assigneeSuffix(n))
+			rows = append(rows, row{ui.Muted.Render(prefix+branch) + TreeLine(n), n})
 			walk(n.Children, prefix+next)
 		}
 	}
 	for _, r := range t.Roots {
-		lipgloss.Fprintln(w, TreeLine(r)+assigneeSuffix(r))
+		rows = append(rows, row{TreeLine(r), r})
 		walk(r.Children, "")
 	}
 	if len(t.Orphans) > 0 {
-		lipgloss.Fprintln(w, ui.Bold.Render(NoParentLabel))
+		rows = append(rows, row{ui.Bold.Render(NoParentLabel), nil})
 		walk(t.Orphans, "")
+	}
+	col := 0
+	if t.HasProgress() {
+		for _, r := range rows {
+			if r.node != nil {
+				col = max(col, ansi.StringWidth(r.left)+2)
+			}
+		}
+	}
+	for _, r := range rows {
+		line := r.left
+		if r.node != nil {
+			if p := TreeProgress(r.node); p != "" && col > 0 {
+				line += strings.Repeat(" ", col-ansi.StringWidth(line)) + p
+			}
+			line += assigneeSuffix(r.node)
+		}
+		lipgloss.Fprintln(w, line)
 	}
 }
 

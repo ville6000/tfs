@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -298,6 +299,18 @@ func TestWorkItemDetailActions(t *testing.T) {
 	_, cmd = d.Update(press("i"))
 	if form := screenOf[*CreateChild](t, cmd); form.parent.ID != 8 {
 		t.Errorf("new child of #%d", form.parent.ID)
+	}
+	var branched []int
+	act.Branch = func(_ context.Context, w domain.WorkItem) (string, error) {
+		branched = append(branched, w.ID)
+		return "Switched to new branch feature/8-item", nil
+	}
+	_, cmd = d.Update(press("b"))
+	if status, _ := outcome(cmd); status.Err || status.Text != "Switched to new branch feature/8-item" || !reflect.DeepEqual(branched, []int{8}) {
+		t.Errorf("branch: status %+v, branched %v", status, branched)
+	}
+	if !strings.Contains(helpText(d.Help()), "b branch") {
+		t.Errorf("help: %s", helpText(d.Help()))
 	}
 	checkCalls(t, calls, "update #8 System.State=Resolved", `update #8 System.AssignedTo=DOMAIN\me`, "comment #8 ok")
 }

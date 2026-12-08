@@ -64,7 +64,7 @@ func (d *WorkItemDetail) SetSize(w, h int) {
 }
 
 func (d *WorkItemDetail) Help() []key.Binding {
-	return []key.Binding{keyOpen, keyComment, keyNewChild, keyState, keyAssign, keyWorktree, keyParent, keyCopy, keyRefresh, keyUp, keyDown}
+	return []key.Binding{keyOpen, keyComment, keyNewChild, keyState, keyAssign, keyBranch, keyWorktree, keyParent, keyCopy, keyRefresh, keyUp, keyDown}
 }
 
 func (d *WorkItemDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
@@ -109,6 +109,8 @@ func (d *WorkItemDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			return d, d.act.changeState(w)
 		case key.Matches(msg, keyAssign):
 			return d, d.act.assignToMe(w)
+		case key.Matches(msg, keyBranch):
+			return d, d.act.branch(w)
 		case key.Matches(msg, keyWorktree):
 			return d, d.act.worktree(w)
 		case key.Matches(msg, keyRefresh):

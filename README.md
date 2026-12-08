@@ -358,7 +358,7 @@ Lists, the tree, and detail views are interactive when stdin and stdout are a te
 | `s`                                      | set state (work items)                                                              |
 | `a`                                      | assign to me (work items)                                                           |
 | `c`                                      | comment (work items) / checkout (PRs)                                               |
-| `b`                                      | create and switch to the work item's branch (list, tree)                            |
+| `b`                                      | create and switch to the work item's branch (list, tree, details)                   |
 | `w`                                      | create worktree                                                                     |
 | `p`                                      | go to parent (work item details)                                                    |
 | `a` / `x`                                | approve / reject a pending release approval (release, my approvals)                 |

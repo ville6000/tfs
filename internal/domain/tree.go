@@ -12,6 +12,7 @@ import (
 type TreeNode struct {
 	Item     WorkItem    `json:"item"`
 	Matches  bool        `json:"matches"`
+	Progress *Progress   `json:"progress,omitempty"`
 	Children []*TreeNode `json:"children,omitempty"`
 }
 

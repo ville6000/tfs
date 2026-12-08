@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/ville6000/tfs/internal/domain"
 )
 
@@ -54,6 +56,43 @@ func TestTreeAssignee(t *testing.T) {
 	want := "#1 Epic [New] E · Alice Smith\n└── #2 Task [New] T\n"
 	if buf.String() != want {
 		t.Errorf("got:\n%q\nwant:\n%q", buf.String(), want)
+	}
+}
+
+func TestTreeProgress(t *testing.T) {
+	tree := domain.BuildForest([]domain.WorkItem{
+		{ID: 1, Type: "Epic", State: "Active", Title: "Login", AssignedTo: "Alice"},
+		{ID: 2, Type: "Feature", State: "Active", Title: "Sign in with SSO", ParentID: 1},
+		{ID: 3, Type: "Feature", State: "New", Title: "Reset", ParentID: 1},
+		{ID: 4, Type: "Feature", State: "New", Title: "Orphan"},
+	}, domain.NewFilter(nil, nil, nil, nil))
+	tree.SetProgress(map[int]domain.Progress{
+		1: {Done: 2, Total: 5, Unit: "features"},
+		2: {Done: 7, Total: 7, Unit: "stories"},
+		3: {Unit: "stories"},
+		4: {Done: 1, Total: 20, Unit: "stories"},
+	})
+	var buf bytes.Buffer
+	Tree(&buf, tree)
+	want := strings.Join([]string{
+		"#1 Epic [Active] Login                    ████░░░░░░ 2/5 features · Alice",
+		"├── #2 Feature [Active] Sign in with SSO  ██████████ 7/7 stories",
+		"└── #3 Feature [New] Reset                no stories",
+		"No parent",
+		"└── #4 Feature [New] Orphan               █░░░░░░░░░ 1/20 stories",
+		"",
+	}, "\n")
+	if buf.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
+	}
+
+	// Almost done still shows a gap.
+	n := &domain.TreeNode{Item: domain.WorkItem{ID: 5}, Matches: true, Progress: &domain.Progress{Done: 19, Total: 20, Unit: "stories"}}
+	if got := ansi.Strip(TreeProgress(n)); got != "█████████░ 19/20 stories" {
+		t.Errorf("19/20: %q", got)
+	}
+	if TreeProgress(&domain.TreeNode{}) != "" {
+		t.Error("no progress renders nothing")
 	}
 }
 

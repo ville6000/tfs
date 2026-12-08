@@ -397,27 +397,63 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 	return t, nil
 }
 
-// assigneeColumn returns where the assignee column starts: two cells after the longest label,
-// pulled left when needed so the widest assignee still fits. 0 means there is no room for it.
-func (t *TreeView) assigneeColumn(lefts []string) int {
-	col, widest := 0, 0
+// Title room the cells after the titles leave at least: assignees are dropped below
+// minTitleColumn, and progress, which is what the progress view is for, below
+// minProgressTitleColumn.
+const (
+	minTitleColumn         = 30
+	minProgressTitleColumn = 12
+)
+
+// columns returns where the cells after the titles (progress, then assignee) start: two cells
+// after the longest label, pulled left when needed so the widest cells still fit. 0 means there
+// are none or no room for them. progressWidth is the widest progress cell, and assignees reports
+// whether the assignees fit too.
+func (t *TreeView) columns(lefts []string) (col, progressWidth int, assignees bool) {
+	left, widestAssignee := 0, 0
 	for i, e := range t.entries {
 		if e.node == nil {
 			continue
 		}
 		if a := output.TreeAssignee(e.node); a != "" {
-			widest = max(widest, ansi.StringWidth(a))
+			widestAssignee = max(widestAssignee, ansi.StringWidth(a))
 		}
-		col = max(col, ansi.StringWidth(lefts[i]))
+		if p := output.TreeProgress(e.node); p != "" {
+			progressWidth = max(progressWidth, ansi.StringWidth(p))
+		}
+		left = max(left, ansi.StringWidth(lefts[i]))
 	}
-	if widest == 0 {
-		return 0
+	left += 2
+	if widestAssignee > 0 {
+		right := widestAssignee
+		if progressWidth > 0 {
+			right += progressWidth + 2
+		}
+		if col := min(left, t.width-right); col >= minTitleColumn {
+			return col, progressWidth, true
+		}
 	}
-	col = min(col+2, t.width-widest)
-	if col < 30 { // too narrow: keep the titles readable instead
-		return 0
+	if progressWidth == 0 {
+		return 0, 0, false // too narrow: keep the titles readable instead
 	}
-	return col
+	col = min(left, t.width-progressWidth)
+	if col < minTitleColumn {
+		col = min(left, max(col, minProgressTitleColumn))
+	}
+	return col, progressWidth, false
+}
+
+// cells renders an entry's progress and assignee for the column at col.
+func cells(n *domain.TreeNode, progressWidth int, assignee bool) string {
+	p := output.TreeProgress(n)
+	if !assignee {
+		return p
+	}
+	a := output.TreeAssignee(n)
+	if a == "" || progressWidth == 0 {
+		return p + a
+	}
+	return p + strings.Repeat(" ", progressWidth-ansi.StringWidth(p)+2) + a
 }
 
 func (t *TreeView) View() string {
@@ -458,19 +494,19 @@ func (t *TreeView) View() string {
 		}
 		lefts[i] = marker + ui.Muted.Render(e.prefix) + ui.Accent.Render(toggle) + label
 	}
-	col := t.assigneeColumn(lefts)
+	col, progressWidth, assignees := t.columns(lefts)
 
 	var b strings.Builder
 	end := min(len(t.entries), t.offset+t.height)
 	for i := t.offset; i < end; i++ {
 		line := lefts[i]
-		var assignee string
+		var right string
 		if e := t.entries[i]; e.node != nil && col > 0 {
-			assignee = output.TreeAssignee(e.node)
+			right = cells(e.node, progressWidth, assignees)
 		}
-		if assignee != "" {
+		if right != "" {
 			line = ansi.Truncate(line, col-2, "…")
-			line += strings.Repeat(" ", col-ansi.StringWidth(line)) + assignee
+			line += strings.Repeat(" ", col-ansi.StringWidth(line)) + right
 		}
 		b.WriteString(ansi.Truncate(line, t.width, "…") + "\n")
 	}

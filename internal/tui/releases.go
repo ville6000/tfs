@@ -205,7 +205,7 @@ func (d *ReleaseDashboard) reload() tea.Cmd {
 	return Busy("loading releases", func() tea.Msg {
 		ctx := context.Background()
 		rows, err := d.r.Client.ReleaseOverview(ctx, d.r.Project, d.r.Patterns, d.r.PerPipeline)
-		mine, _ := d.r.Client.MyPendingApprovals(ctx, d.r.Project)
+		mine, _ := d.r.Client.MyPendingApprovals(ctx, d.r.Project, nil)
 		return overviewLoadedMsg{screen: d.id, rows: rows, mine: mine, err: err}
 	})
 }
@@ -712,7 +712,7 @@ func NewApprovalsList(r *Releases) *ApprovalsList {
 
 func (l *ApprovalsList) reload() tea.Cmd {
 	return Busy("loading approvals", func() tea.Msg {
-		as, err := l.r.Client.MyPendingApprovals(context.Background(), l.r.Project)
+		as, err := l.r.Client.MyPendingApprovals(context.Background(), l.r.Project, l.r.Patterns)
 		return approvalsLoadedMsg{screen: l.id, approvals: as, err: err}
 	})
 }
@@ -740,9 +740,6 @@ func (l *ApprovalsList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		l.approvals = map[int]domain.ReleaseApproval{}
 		var rows []Row
 		for _, a := range msg.approvals {
-			if !domain.MatchPipeline(l.r.Patterns, domain.ReleasePipeline{Name: a.Pipeline}) {
-				continue
-			}
 			l.approvals[a.ID] = a
 			rows = append(rows, Row{
 				Key:    a.ID,

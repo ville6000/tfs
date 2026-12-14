@@ -152,17 +152,14 @@ func TestReleaseViewWorkItems(t *testing.T) {
 	}
 }
 
-func TestApprovalsListFilterAndConfirm(t *testing.T) {
-	l := NewApprovalsList(&Releases{Patterns: []string{"front*"}})
+// The client keeps only the approvals of the configured pipelines (see ado's
+// TestMyPendingApprovalsPatterns); the screen shows what it gets.
+func TestApprovalsListConfirm(t *testing.T) {
+	l := NewApprovalsList(&Releases{})
 	l.SetSize(120, 10)
 	l.Update(approvalsLoadedMsg{screen: l.id, approvals: []domain.ReleaseApproval{
 		{ID: 1, Pipeline: "frontend", Release: "Release-11", Stage: "Prod", Type: "preDeploy"},
-		{ID: 2, Pipeline: "backend", Release: "Release-3", Stage: "Prod"},
 	}})
-	view := ansi.Strip(l.View())
-	if !strings.Contains(view, "frontend") || strings.Contains(view, "backend") {
-		t.Errorf("pattern filter:\n%s", view)
-	}
 	_, cmd := l.Update(press("a"))
 	push, ok := run(cmd).(PushMsg)
 	if !ok {

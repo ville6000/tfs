@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -129,7 +130,7 @@ func IsKind(err error, kind ErrorKind) bool {
 var credentialPattern = regexp.MustCompile(`(?i)(?:Basic|Bearer)\s+[A-Za-z0-9+/=._\-]+`)
 
 func sanitize(body string) string {
-	body = credentialPattern.ReplaceAllString(strings.TrimSpace(body), "[REDACTED]")
+	body = credentialPattern.ReplaceAllString(strings.TrimSpace(domain.StripControls(body)), "[REDACTED]")
 	if len(body) > 500 {
 		body = body[:500] + "…"
 	}
@@ -224,6 +225,7 @@ func (c *Client) do(ctx context.Context, method, u, contentType string, body any
 	if err != nil {
 		return fmt.Errorf("could not read server response: %w", err)
 	}
+	data = stripControls(data)
 	if err := json.NewDecoder(bytes.NewReader(data)).Decode(out); err != nil {
 		if strings.Contains(resp.Header.Get("Content-Type"), "html") {
 			return fmt.Errorf("server returned an HTML page instead of JSON; check the collection URL and token")
@@ -232,6 +234,41 @@ func (c *Client) do(ctx context.Context, method, u, contentType string, body any
 	}
 	c.observeIdentities(data)
 	return nil
+}
+
+// stripControls removes the characters domain.IsControl reports from the strings of a JSON
+// response, before it is decoded, so no field of it can drive the terminal of whoever views it.
+// In valid JSON a control in a string is escaped (\u001b, \b, \f, \r) or, for DEL and C1,
+// written as is, and outside strings none of them nor a backslash can appear, so the escapes can
+// be dropped without tracking strings. Cleaning the body covers fields decoded later from raw
+// JSON too, such as work item fields.
+func stripControls(data []byte) []byte {
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		switch c := data[i]; {
+		case c == '\\' && i+1 < len(data):
+			e := data[i+1]
+			if e == 'b' || e == 'f' || e == 'r' {
+				i++
+				continue
+			}
+			if e == 'u' && i+6 <= len(data) {
+				if r, err := strconv.ParseUint(string(data[i+2:i+6]), 16, 16); err == nil && domain.IsControl(rune(r)) {
+					i += 5
+					continue
+				}
+			}
+			// Copied as a pair, so the second backslash of "\\" does not start an escape.
+			out = append(out, c, e)
+			i++
+		case c == 0x7f:
+		case c == 0xc2 && i+1 < len(data) && data[i+1] >= 0x80 && data[i+1] <= 0x9f: // C1 in UTF-8
+			i++
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (c *Client) get(ctx context.Context, u string, out any) error {

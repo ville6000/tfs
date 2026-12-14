@@ -144,26 +144,39 @@ func (c *Client) mapPullRequest(r pullRequestResponse, project string) domain.Pu
 	return pr
 }
 
-// ListPullRequests lists pull requests in a project, applying creator/repository filters.
-func (c *Client) ListPullRequests(ctx context.Context, q domain.PullRequestQuery) ([]domain.PullRequest, error) {
+// ListPullRequests lists the newest q.Top pull requests of a project, or of q.Repository when it
+// is set. The creator filter can only be applied to those, so when they fill q.Top, note says
+// that older pull requests were not searched.
+func (c *Client) ListPullRequests(ctx context.Context, q domain.PullRequestQuery) (prs []domain.PullRequest, note string, err error) {
 	if err := q.Validate(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var payload struct {
 		Value []pullRequestResponse `json:"value"`
 	}
-	u := c.url("/"+seg(q.Project)+"/_apis/git/pullrequests", url.Values{
+	path := "/" + seg(q.Project) + "/_apis/git/pullrequests"
+	if q.Repository != "" {
+		// The repository's own list, so the server picks its pull requests before $top cuts it.
+		path = "/" + seg(q.Project) + "/_apis/git/repositories/" + seg(q.Repository) + "/pullrequests"
+	}
+	u := c.url(path, url.Values{
 		"searchCriteria.status": {strings.ToLower(q.Status)},
 		"$top":                  {strconv.Itoa(q.Top)},
 	})
 	if err := c.get(ctx, u, &payload); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	prs := make([]domain.PullRequest, len(payload.Value))
+	prs = make([]domain.PullRequest, len(payload.Value))
 	for i, r := range payload.Value {
 		prs[i] = c.mapPullRequest(r, q.Project)
 	}
-	return domain.FilterPullRequests(prs, q), nil
+	if q.Creator != "" && len(payload.Value) == q.Top {
+		note = fmt.Sprintf("only the newest %d pull requests were searched for %q", q.Top, q.Creator)
+		if q.Top < domain.MaxPullRequestTop {
+			note += fmt.Sprintf("; --top searches up to %d", domain.MaxPullRequestTop)
+		}
+	}
+	return domain.FilterPullRequests(prs, q), note, nil
 }
 
 // GetPullRequest fetches a pull request by id (collection-wide).

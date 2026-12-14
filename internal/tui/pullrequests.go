@@ -23,6 +23,7 @@ var (
 type pullRequestsLoadedMsg struct {
 	screen int64
 	prs    []domain.PullRequest
+	note   string
 	err    error
 }
 
@@ -31,7 +32,7 @@ type PullRequestList struct {
 	id    int64
 	title string
 	act   *Actions
-	load  func(context.Context) ([]domain.PullRequest, error)
+	load  func(context.Context) ([]domain.PullRequest, string, error)
 	prs   map[int]domain.PullRequest
 	table Table
 
@@ -39,8 +40,9 @@ type PullRequestList struct {
 	Picked *int
 }
 
-// NewPullRequestList creates a pull request list.
-func NewPullRequestList(title string, act *Actions, load func(context.Context) ([]domain.PullRequest, error)) *PullRequestList {
+// NewPullRequestList creates a pull request list. load returns the pull requests and a note on
+// what they may leave out, shown in the status line.
+func NewPullRequestList(title string, act *Actions, load func(context.Context) ([]domain.PullRequest, string, error)) *PullRequestList {
 	t := NewTable([]Column{
 		{Title: "ID", Max: 8}, {Title: "REPO", Max: 24}, {Title: "AUTHOR", Max: 22},
 		{Title: "APPROVAL", Max: 24}, {Title: "TARGET", Max: 20}, {Title: "TITLE", Flex: true},
@@ -50,7 +52,7 @@ func NewPullRequestList(title string, act *Actions, load func(context.Context) (
 }
 
 // NewPullRequestPicker creates a list that quits with the chosen id stored in *picked.
-func NewPullRequestPicker(title string, act *Actions, load func(context.Context) ([]domain.PullRequest, error), picked *int) *PullRequestList {
+func NewPullRequestPicker(title string, act *Actions, load func(context.Context) ([]domain.PullRequest, string, error), picked *int) *PullRequestList {
 	l := NewPullRequestList(title, act, load)
 	l.Picked = picked
 	return l
@@ -67,8 +69,8 @@ func pullRequestRow(p domain.PullRequest) Row {
 
 func (l *PullRequestList) reload() tea.Cmd {
 	return Busy("loading pull requests", func() tea.Msg {
-		prs, err := l.load(context.Background())
-		return pullRequestsLoadedMsg{screen: l.id, prs: prs, err: err}
+		prs, note, err := l.load(context.Background())
+		return pullRequestsLoadedMsg{screen: l.id, prs: prs, note: note, err: err}
 	})
 }
 
@@ -103,6 +105,9 @@ func (l *PullRequestList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			rows[i] = pullRequestRow(p)
 		}
 		l.table.SetRows(rows)
+		if msg.note != "" {
+			return l, Status(msg.note)
+		}
 		return l, nil
 	case pullRequestChangedMsg:
 		if _, ok := l.prs[msg.pr.ID]; ok {

@@ -274,9 +274,9 @@ func TestPullRequests(t *testing.T) {
 			map[string]any{"pullRequestId": 2, "title": "B", "createdBy": map[string]string{"displayName": "Bob"}, "repository": map[string]any{"name": "Other"}},
 		}}
 	})
-	prs, err := c.ListPullRequests(context.Background(), domain.PullRequestQuery{Project: "P", Status: "active", Top: 10, Creator: "alice"})
-	if err != nil {
-		t.Fatal(err)
+	prs, note, err := c.ListPullRequests(context.Background(), domain.PullRequestQuery{Project: "P", Status: "active", Top: 10, Creator: "alice"})
+	if err != nil || note != "" {
+		t.Fatal(note, err)
 	}
 	if len(prs) != 1 || prs[0].SourceBranch != "feature/x" || prs[0].Approval != domain.ApprovalApproved || !prs[0].HasConflicts() {
 		t.Fatalf("prs: %+v", prs)
@@ -286,6 +286,21 @@ func TestPullRequests(t *testing.T) {
 	}
 	if q := (*reqs)[0].Query; !strings.Contains(q, "searchCriteria.status=active") || !strings.Contains(q, "$top=10") {
 		t.Errorf("query: %s", q)
+	}
+
+	// The server returned as many as asked for, so older pull requests were not searched.
+	_, note, err = c.ListPullRequests(context.Background(), domain.PullRequestQuery{Project: "P", Status: "active", Top: 2, Creator: "alice"})
+	if err != nil || note != `only the newest 2 pull requests were searched for "alice"; --top searches up to 500` {
+		t.Errorf("note %q %v", note, err)
+	}
+
+	// --repo asks the repository's own list, by name or id, rather than filtering the project's.
+	prs, _, err = c.ListPullRequests(context.Background(), domain.PullRequestQuery{Project: "P", Status: "active", Top: 10, Repository: "web app"})
+	if err != nil || len(prs) != 2 {
+		t.Fatalf("repo prs: %+v %v", prs, err)
+	}
+	if p := (*reqs)[len(*reqs)-1].Path; p != "/Col/P/_apis/git/repositories/web app/pullrequests" {
+		t.Errorf("repo path %s", p)
 	}
 }
 

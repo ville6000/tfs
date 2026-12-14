@@ -54,6 +54,12 @@ func TestPullRequestListAndShowMarkConflicts(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"mergeStatus": "conflicts"`) {
 		t.Errorf("json: %v\n%s", err, out)
 	}
+	// --creator filters the --top pull requests the server returned; when they fill --top, a
+	// note on stderr says that older ones were not searched.
+	out, errOut, err := runCLIWith(t, nil, "pr", "list", "--status", "all", "--creator", "bob", "-n", "2", "--no-tui")
+	if err != nil || !strings.Contains(out, "Fix login") || !strings.Contains(errOut, `note: only the newest 2 pull requests were searched for "bob"`) {
+		t.Errorf("creator note: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
+	}
 
 	out, err = runCLI(t, "pr", "show", "5")
 	if err != nil {

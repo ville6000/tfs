@@ -376,9 +376,10 @@ func (c *Client) ReleaseChanges(ctx context.Context, project string, rel domain.
 	return out, nil
 }
 
-// me is the authenticated user, as the release service identifies them.
+// me is the authenticated user: ID and DisplayName as the release service identifies them, and
+// Account as work items are assigned to them.
 type me struct {
-	ID, DisplayName, UniqueName string
+	ID, DisplayName, Account string
 }
 
 // whoAmI asks the server who the authenticated user is, once: the answer is kept, but a failure
@@ -389,6 +390,8 @@ func (c *Client) whoAmI(ctx context.Context) (me, error) {
 	if c.me != nil {
 		return *c.me, nil
 	}
+	// Azure DevOps Server returns the account only under properties.Account, and the name as
+	// providerDisplayName / customDisplayName.
 	var payload struct {
 		AuthenticatedUser struct {
 			ID                  string `json:"id"`
@@ -396,19 +399,21 @@ func (c *Client) whoAmI(ctx context.Context) (me, error) {
 			CustomDisplayName   string `json:"customDisplayName"`
 			DisplayName         string `json:"displayName"`
 			UniqueName          string `json:"uniqueName"`
+			MailAddress         string `json:"mailAddress"`
+			Properties          struct {
+				Account struct {
+					Value string `json:"$value"`
+				} `json:"Account"`
+			} `json:"properties"`
 		} `json:"authenticatedUser"`
 	}
 	if err := c.get(ctx, c.collection+"/_apis/connectionData", &payload); err != nil {
 		return me{}, err
 	}
 	u := payload.AuthenticatedUser
-	name := u.CustomDisplayName
-	for _, v := range []string{u.ProviderDisplayName, u.DisplayName} {
-		if name == "" {
-			name = v
-		}
-	}
-	c.me = &me{ID: u.ID, DisplayName: name, UniqueName: u.UniqueName}
+	name := cmp.Or(u.CustomDisplayName, u.ProviderDisplayName, u.DisplayName)
+	account := cmp.Or(u.UniqueName, u.Properties.Account.Value, u.MailAddress, name)
+	c.me = &me{ID: u.ID, DisplayName: name, Account: account}
 	return *c.me, nil
 }
 

@@ -280,37 +280,19 @@ func (c *Client) postJSON(ctx context.Context, u string, body, out any) error {
 
 const jsonPatch = "application/json-patch+json"
 
-// CurrentUser returns the authenticated user's unique name (or mail / display name).
+// CurrentUser returns the authenticated user's unique name (or account, mail or display name).
 func (c *Client) CurrentUser(ctx context.Context) (string, error) {
 	if c.UserIdentity != "" {
 		return c.UserIdentity, nil
 	}
-	// Azure DevOps Server returns the account only under properties.Account, and the name as
-	// providerDisplayName / customDisplayName.
-	var payload struct {
-		AuthenticatedUser struct {
-			UniqueName          string `json:"uniqueName"`
-			MailAddress         string `json:"mailAddress"`
-			DisplayName         string `json:"displayName"`
-			CustomDisplayName   string `json:"customDisplayName"`
-			ProviderDisplayName string `json:"providerDisplayName"`
-			Properties          struct {
-				Account struct {
-					Value string `json:"$value"`
-				} `json:"Account"`
-			} `json:"properties"`
-		} `json:"authenticatedUser"`
-	}
-	if err := c.get(ctx, c.collection+"/_apis/connectionData", &payload); err != nil {
+	who, err := c.whoAmI(ctx)
+	if err != nil {
 		return "", err
 	}
-	u := payload.AuthenticatedUser
-	for _, v := range []string{u.UniqueName, u.Properties.Account.Value, u.MailAddress, u.DisplayName, u.CustomDisplayName, u.ProviderDisplayName} {
-		if strings.TrimSpace(v) != "" {
-			return v, nil
-		}
+	if strings.TrimSpace(who.Account) == "" {
+		return "", errors.New("server did not return an identity for the authenticated user")
 	}
-	return "", errors.New("server did not return an identity for the authenticated user")
+	return who.Account, nil
 }
 
 // ResolveIdentity maps "@me" to the current user and returns other values unchanged.

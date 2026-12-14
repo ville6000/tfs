@@ -515,3 +515,42 @@ func TestCreatePullRequest(t *testing.T) {
 		t.Errorf("body:\n got %s\nwant %s", got, want)
 	}
 }
+
+func TestStripControls(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"t":"a\u001b]52;c;eA==\u0007b"}`:                `{"t":"a]52;c;eA==b"}`,
+		`{"t":"cr\r\nlf\b\f\u000D\u001B[2J\u009b\u007f"}`: `{"t":"cr\nlf[2J"}`,
+		"{\"t\":\"del\x7f c1\u0085 \u00e4\"}":             "{\"t\":\"del c1 \u00e4\"}",
+		// Escaped backslashes are text, not the start of an escape.
+		`{"t":"C:\\new\\b\\u001b \"q\" \/ \t\u00e4\ud83d\ude00"}`: `{"t":"C:\\new\\b\\u001b \"q\" \/ \t\u00e4\ud83d\ude00"}`,
+		`[1,true,null,{"a":[]}]`:                                  `[1,true,null,{"a":[]}]`,
+	} {
+		if got := string(stripControls([]byte(in))); got != want {
+			t.Errorf("stripControls(%s)\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
+// Text other users write reaches the terminal without its controls, whichever way it is decoded.
+func TestResponsesDropControls(t *testing.T) {
+	osc52 := "\x1b]52;c;ZWNobyBwd25lZA==\x07"
+	c, _ := server(t, func(*http.Request, string) (int, any) {
+		return 200, map[string]any{"id": 1, "fields": map[string]any{
+			"System.Title": "Hello " + osc52 + "world", "System.State": "New\u009b2J",
+			"System.AssignedTo": map[string]string{"displayName": "Eve\x1b[2J"},
+		}}
+	})
+	w, err := c.GetWorkItem(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Title != "Hello ]52;c;ZWNobyBwd25lZA==world" || w.State != "New2J" || w.AssignedTo != "Eve[2J" {
+		t.Errorf("controls left: %q %q %q", w.Title, w.State, w.AssignedTo)
+	}
+	c, _ = server(t, func(*http.Request, string) (int, any) {
+		return 400, map[string]string{"message": "bad title " + osc52}
+	})
+	if _, err := c.GetWorkItem(context.Background(), 1); err == nil || strings.ContainsAny(err.Error(), "\x1b\x07") {
+		t.Errorf("error message keeps controls: %q", err)
+	}
+}

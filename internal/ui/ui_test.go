@@ -47,6 +47,11 @@ func TestFormatLog(t *testing.T) {
 	if got := ansi.Strip(FormatLog("##[error]boom", true)); got != "✘ boom" {
 		t.Errorf("styled: %q", got)
 	}
+	// The build's own colors and escapes are dropped, so its output cannot drive the terminal.
+	in = "\x1b[32mok\x1b[0m \x1b]52;c;ZQ==\x07copy\x1b]0;title\x1b\\ bell\x07 c1\u009b2J\r\n"
+	if got := FormatLog(in, true); got != "ok copy bell c12J" {
+		t.Errorf("controls: %q", got)
+	}
 }
 
 func TestFormatDuration(t *testing.T) {
@@ -185,7 +190,7 @@ func TestRenderStripsTerminalControls(t *testing.T) {
 		}
 	}
 
-	// glamour decodes character references after sanitize has run, so an encoded control must not
+	// glamour decodes character references after controls are removed, so an encoded control must not
 	// come back either. Go's decoder accepts a missing ';' and wraps &#4294967323; around to ESC.
 	enc := "a&#x1b;]52;c;eA==&#7;b &#27[2J c&#4294967323;[2J `&#x1B;]0;x&#x07;` d&&#27;#27;[2J e&\\#27;[2J"
 	pr = domain.PullRequest{ID: 1, Title: "T", Description: enc,

@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 
 	"github.com/ville6000/tfs/internal/domain"
@@ -146,39 +147,23 @@ func HTMLToMarkdown(html, domainURL string) string {
 	return strings.TrimSpace(md)
 }
 
-// sanitize drops C0 and C1 control characters, keeping newline and tab, from text that came from
-// the server. Titles, comments, names and paths are written by other users, and an ESC or BEL
-// left in them drives the viewer's terminal: it can rewrite what is on screen, retitle the
-// window, or replace the clipboard through OSC 52. Styling is added after sanitizing, so the
-// escape sequences lipgloss and glamour emit are unaffected.
-func sanitize(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t':
-			return r
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
-			return -1
-		}
-		return r
-	}, s)
-}
-
 // charRef matches a numeric character reference the way html.UnescapeString reads one: every
 // digit is taken and the closing ';' is optional.
 var charRef = regexp.MustCompile(`&#(?:[xX][0-9a-fA-F]+|[0-9]+);?`)
 
 // RenderMarkdown renders Markdown for the terminal at the given width. When styled is false the
-// Markdown is returned as plain text. Control characters are removed first (see sanitize), and
-// when styled, a character reference that decodes to one is shown as written.
+// Markdown is returned as plain text. Control characters are removed first (see
+// domain.IsControl), and when styled, a character reference that decodes to one is shown as
+// written.
 func RenderMarkdown(md string, width int, styled bool) string {
-	md = sanitize(md)
+	md = domain.StripControls(md)
 	if !styled {
 		return md
 	}
 	// glamour runs html.UnescapeString on text and code spans, which would turn &#x1b; back into
 	// ESC. A reference that decodes to a control has its '&' escaped, so it shows as written.
 	md = charRef.ReplaceAllStringFunc(md, func(ref string) string {
-		if s := html.UnescapeString(ref); sanitize(s) != s {
+		if s := html.UnescapeString(ref); domain.StripControls(s) != s {
 			return "&amp;" + ref[1:]
 		}
 		return ref
@@ -203,20 +188,20 @@ func RenderMarkdown(md string, width int, styled bool) string {
 // WorkItemHeader renders the title and metadata lines of a work item.
 func WorkItemHeader(w domain.WorkItem) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("#%d", w.ID)), Bold.Render(sanitize(w.Title)))
+	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("#%d", w.ID)), Bold.Render(domain.StripControls(w.Title)))
 	meta := []string{
-		TypeStyle(w.Type).Render(sanitize(w.Type)),
-		StateStyle(w.State).Render(sanitize(w.State)),
-		"assigned: " + OrDash(sanitize(w.AssignedTo)),
+		TypeStyle(w.Type).Render(domain.StripControls(w.Type)),
+		StateStyle(w.State).Render(domain.StripControls(w.State)),
+		"assigned: " + OrDash(domain.StripControls(w.AssignedTo)),
 	}
 	if w.HasParent() {
 		meta = append(meta, fmt.Sprintf("parent: #%d", w.ParentID))
 	}
 	if w.Tags != "" {
-		meta = append(meta, "tags: "+sanitize(w.Tags))
+		meta = append(meta, "tags: "+domain.StripControls(w.Tags))
 	}
 	b.WriteString(strings.Join(meta, Muted.Render("  ·  ")) + "\n")
-	b.WriteString(Muted.Render(sanitize(w.URL)))
+	b.WriteString(Muted.Render(domain.StripControls(w.URL)))
 	return b.String()
 }
 
@@ -257,7 +242,7 @@ func RenderWorkItem(d domain.WorkItemDetail, collection string, width int, style
 // threads as their heading only.
 func RenderPullRequest(pr domain.PullRequest, width int, styled, collapseResolved bool) string {
 	var b strings.Builder
-	title := Bold.Render(sanitize(pr.Title))
+	title := Bold.Render(domain.StripControls(pr.Title))
 	if pr.IsDraft {
 		title += Muted.Render(" [draft]")
 	}
@@ -265,12 +250,12 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled, collapseResolve
 		title += Danger.Render(" [conflicts]")
 	}
 	fmt.Fprintf(&b, "%s %s\n", ID.Render(fmt.Sprintf("!%d", pr.ID)), title)
-	fmt.Fprintf(&b, "%s  %s → %s\n", Accent.Render(sanitize(pr.Repository)), sanitize(pr.SourceBranch), sanitize(pr.TargetBranch))
-	fmt.Fprintf(&b, "%s  ·  %s  ·  by %s  ·  %s\n", sanitize(pr.Status), ApprovalStyle(pr.Approval).Render(pr.Approval.String()), sanitize(pr.CreatedBy), FormatTime(pr.Created))
+	fmt.Fprintf(&b, "%s  %s → %s\n", Accent.Render(domain.StripControls(pr.Repository)), domain.StripControls(pr.SourceBranch), domain.StripControls(pr.TargetBranch))
+	fmt.Fprintf(&b, "%s  ·  %s  ·  by %s  ·  %s\n", domain.StripControls(pr.Status), ApprovalStyle(pr.Approval).Render(pr.Approval.String()), domain.StripControls(pr.CreatedBy), FormatTime(pr.Created))
 	if pr.HasAutoComplete() {
-		fmt.Fprintf(&b, "%s %s  ·  set by %s\n", OK.Render("auto-complete:"), sanitize(pr.CompletionOptions.Summary()), sanitize(pr.AutoCompleteSetBy))
+		fmt.Fprintf(&b, "%s %s  ·  set by %s\n", OK.Render("auto-complete:"), domain.StripControls(pr.CompletionOptions.Summary()), domain.StripControls(pr.AutoCompleteSetBy))
 	}
-	b.WriteString(Muted.Render(sanitize(pr.URL)) + "\n")
+	b.WriteString(Muted.Render(domain.StripControls(pr.URL)) + "\n")
 	if len(pr.Reviewers) > 0 {
 		b.WriteString("\n" + Header.Render("Reviewers") + "\n")
 		for _, r := range pr.Reviewers {
@@ -278,7 +263,7 @@ func RenderPullRequest(pr domain.PullRequest, width int, styled, collapseResolve
 			if r.IsRequired {
 				req = Muted.Render(" (required)")
 			}
-			fmt.Fprintf(&b, "  %s%s  %s\n", sanitize(r.Name), req, VoteLabel(r.Vote))
+			fmt.Fprintf(&b, "  %s%s  %s\n", domain.StripControls(r.Name), req, VoteLabel(r.Vote))
 		}
 	}
 	desc := strings.TrimSpace(domain.ReplaceMentions(pr.Description, pr.Mentions))
@@ -566,7 +551,10 @@ var logTimestamp = regexp.MustCompile(`^\x{FEFF}?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(
 // ##[error], ##[warning], ##[section] and ##[command] markers become colors. With styled false
 // the markers become plain prefixes.
 func FormatLog(text string, styled bool) string {
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
+	// The log is written by the build, so by whoever pushed its code. Its color codes are
+	// dropped along with the rest of the escape sequences and controls.
+	text = domain.StripControls(ansi.Strip(text))
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	out := lines[:0]
 	for _, l := range lines {
 		l = logTimestamp.ReplaceAllString(l, "")

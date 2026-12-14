@@ -22,6 +22,8 @@ type Tree struct {
 	Orphans []*TreeNode `json:"orphans,omitempty"`
 	// Ordered reports that siblings are in backlog order, so they can be reordered.
 	Ordered bool `json:"-"`
+	// Note says what the tree leaves out, such as the items past --top.
+	Note string `json:"note,omitempty"`
 }
 
 // IsEmpty reports whether the tree has no nodes.

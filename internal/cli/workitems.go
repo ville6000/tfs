@@ -263,12 +263,15 @@ func projectTree(ctx context.Context, client *ado.Client, q *domain.WorkItemQuer
 	if q.OrderField == "" {
 		q.OrderField, _ = client.BacklogOrderField(ctx, q.Project, team)
 	}
-	items, err := client.ListHierarchy(ctx, *q)
+	items, limited, err := client.ListHierarchy(ctx, *q)
 	if err != nil {
 		return domain.Tree{}, err
 	}
 	tree := domain.BuildForest(items, filter)
 	tree.Ordered = q.OrderField != ""
+	if limited {
+		tree.Note = fmt.Sprintf("only the %d most recently changed items were loaded (--top); older ones are not shown", q.Top)
+	}
 	return tree, nil
 }
 
@@ -289,6 +292,9 @@ func (a *App) showTree(ctx context.Context, title string, actions *tui.Actions, 
 		return nil
 	}
 	output.Tree(a.out, tree)
+	if tree.Note != "" {
+		fmt.Fprintln(a.errOut, "note: "+tree.Note)
+	}
 	return nil
 }
 

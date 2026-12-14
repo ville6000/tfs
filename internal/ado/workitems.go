@@ -241,10 +241,19 @@ func (c *Client) batch(ctx context.Context, ids []int, extraFields ...string) (m
 // ListWorkItems runs a flat query and returns matching items, most recently changed first.
 func (c *Client) ListWorkItems(ctx context.Context, q domain.WorkItemQuery) ([]domain.WorkItem, error) {
 	ids, err := c.queryIDs(ctx, q)
-	if err != nil || len(ids) == 0 {
+	if err != nil {
 		return nil, err
 	}
-	byID, err := c.batch(ctx, ids, q.OrderField)
+	return c.workItems(ctx, ids, q.OrderField)
+}
+
+// workItems reads the items with the given ids, in that order, leaving out those that cannot be
+// read.
+func (c *Client) workItems(ctx context.Context, ids []int, orderField string) ([]domain.WorkItem, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	byID, err := c.batch(ctx, ids, orderField)
 	if err != nil {
 		return nil, err
 	}
@@ -258,10 +267,14 @@ func (c *Client) ListWorkItems(ctx context.Context, q domain.WorkItemQuery) ([]d
 }
 
 // ListHierarchy returns matching items plus every ancestor needed to connect them to a root.
-func (c *Client) ListHierarchy(ctx context.Context, q domain.WorkItemQuery) ([]domain.WorkItem, error) {
-	items, err := c.ListWorkItems(ctx, q)
+// limited reports that the query stopped at q.Top items, so older matching items are left out.
+func (c *Client) ListHierarchy(ctx context.Context, q domain.WorkItemQuery) (items []domain.WorkItem, limited bool, err error) {
+	ids, err := c.queryIDs(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	if items, err = c.workItems(ctx, ids, q.OrderField); err != nil {
+		return nil, false, err
 	}
 	byID := make(map[int]domain.WorkItem, len(items))
 	for _, w := range items {
@@ -283,7 +296,7 @@ func (c *Client) ListHierarchy(ctx context.Context, q domain.WorkItemQuery) ([]d
 		}
 		fetched, err := c.batch(ctx, missing, q.OrderField)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		added := false
 		for _, id := range missing {
@@ -300,7 +313,7 @@ func (c *Client) ListHierarchy(ctx context.Context, q domain.WorkItemQuery) ([]d
 	for _, w := range byID {
 		out = append(out, w)
 	}
-	return out, nil
+	return out, len(ids) == q.Top, nil
 }
 
 func (c *Client) getWorkItem(ctx context.Context, id int) (*workItemResponse, error) {

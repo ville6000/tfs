@@ -85,17 +85,8 @@ func (a *App) home(ctx context.Context) error {
 			return prs, hint(ctx, err, `Code "Read"`)
 		},
 		Approvals: func(ctx context.Context) ([]domain.ReleaseApproval, error) {
-			all, err := client.MyPendingApprovals(ctx, project)
-			if err != nil {
-				return nil, hint(ctx, err, `Release "Read"`)
-			}
-			as := []domain.ReleaseApproval{}
-			for _, ap := range all {
-				if domain.MatchPipeline(patterns, domain.ReleasePipeline{Name: ap.Pipeline}) {
-					as = append(as, ap)
-				}
-			}
-			return as, nil
+			as, err := client.MyPendingApprovals(ctx, project, patterns)
+			return as, hint(ctx, err, `Release "Read"`)
 		},
 		Builds: func(ctx context.Context) ([]domain.Build, error) {
 			me, err := client.MyDisplayName(ctx)

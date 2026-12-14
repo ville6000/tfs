@@ -217,15 +217,9 @@ func (a *App) releaseApprovalsCmd() *cobra.Command {
 			if a.interactive() {
 				return tui.Run(tui.NewApprovalsList(r))
 			}
-			all, err := r.Client.MyPendingApprovals(cmd.Context(), r.Project)
+			as, err := r.Client.MyPendingApprovals(cmd.Context(), r.Project, r.Patterns)
 			if err != nil {
 				return err
-			}
-			var as []domain.ReleaseApproval
-			for _, ap := range all {
-				if domain.MatchPipeline(r.Patterns, domain.ReleasePipeline{Name: ap.Pipeline}) {
-					as = append(as, ap)
-				}
 			}
 			if a.jsonOut {
 				return output.JSON(a.out, as)

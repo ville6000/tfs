@@ -68,7 +68,7 @@ func TestReleases(t *testing.T) {
 		t.Errorf("releases query %s", q)
 	}
 
-	mine, err := c.MyPendingApprovals(ctx, "P")
+	mine, err := c.MyPendingApprovals(ctx, "P", nil)
 	if err != nil || len(mine) != 1 || mine[0].Stage != "Prod" {
 		t.Fatalf("approvals %+v %v", mine, err)
 	}
@@ -89,6 +89,57 @@ func TestReleases(t *testing.T) {
 	last := (*reqs)[len(*reqs)-1]
 	if last.Method != "PATCH" || last.Path != "/Col/P/_apis/release/approvals/900" || strings.TrimSpace(last.Body) != `{"comments":"not today","status":"rejected"}` {
 		t.Errorf("approval update %+v", last)
+	}
+}
+
+// Approvals are matched against releasePipelines by their pipeline, folder included, although an
+// approval names only the pipeline.
+func TestMyPendingApprovalsPatterns(t *testing.T) {
+	approval := func(id, pipeline int) any {
+		return map[string]any{"id": id, "releaseDefinition": map[string]any{"id": pipeline, "name": "frontend"}}
+	}
+	c, reqs := server(t, func(r *http.Request, _ string) (int, any) {
+		switch p := r.URL.Path; {
+		case strings.HasSuffix(p, "/_apis/connectionData"):
+			return 200, map[string]any{"authenticatedUser": map[string]string{"displayName": "Me"}}
+		case strings.HasSuffix(p, "/_apis/release/approvals"):
+			return 200, map[string]any{"value": []any{approval(1, 2), approval(2, 3), approval(3, 4)}}
+		case strings.HasSuffix(p, "/_apis/release/definitions"):
+			return 200, map[string]any{"value": []any{
+				map[string]any{"id": 2, "name": "frontend", "path": `\Web`},
+				map[string]any{"id": 3, "name": "frontend", "path": `\Old`},
+			}}
+		}
+		return 404, nil
+	})
+	ctx := context.Background()
+	for _, tc := range []struct {
+		patterns []string
+		want     string
+	}{
+		{nil, "1,2,3"},
+		{[]string{`\Web\*`}, "1"},
+		{[]string{`\web\frontend`, `\Old\*`}, "1,2"},
+		{[]string{"frontend"}, "1,2"}, // pipeline 4 is not listed, so nothing matches it
+		{[]string{`\Api\*`}, ""},
+	} {
+		as, err := c.MyPendingApprovals(ctx, "P", tc.patterns)
+		var ids []string
+		for _, a := range as {
+			ids = append(ids, strconv.Itoa(a.ID))
+		}
+		if err != nil || strings.Join(ids, ",") != tc.want {
+			t.Errorf("%q: got %v %v, want %s", tc.patterns, ids, err, tc.want)
+		}
+	}
+	definitions := 0
+	for _, r := range *reqs {
+		if strings.HasSuffix(r.Path, "/definitions") {
+			definitions++
+		}
+	}
+	if definitions != 4 {
+		t.Errorf("%d definition requests; want one per call with patterns", definitions)
 	}
 }
 

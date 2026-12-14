@@ -413,8 +413,9 @@ func (c *Client) whoAmI(ctx context.Context) (me, error) {
 }
 
 // MyPendingApprovals lists release approvals waiting for the authenticated user, including
-// approvals assigned to groups they belong to.
-func (c *Client) MyPendingApprovals(ctx context.Context, project string) ([]domain.ReleaseApproval, error) {
+// approvals assigned to groups they belong to, of the pipelines matching patterns (see
+// domain.MatchPipeline).
+func (c *Client) MyPendingApprovals(ctx context.Context, project string, patterns []string) ([]domain.ReleaseApproval, error) {
 	who, err := c.whoAmI(ctx)
 	if err != nil {
 		return nil, err
@@ -435,7 +436,20 @@ func (c *Client) MyPendingApprovals(ctx context.Context, project string) ([]doma
 	for i, a := range payload.Value {
 		out[i] = a.toDomain()
 	}
-	return out, nil
+	if len(patterns) == 0 || len(out) == 0 {
+		return out, nil
+	}
+	// A pattern can name a pipeline's folder (\folder\name), which an approval does not carry, so
+	// approvals are kept by the id of a pipeline the patterns match, as the dashboard matches them.
+	pipes, err := c.ListReleasePipelines(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	match := map[int]bool{}
+	for _, p := range pipes {
+		match[p.ID] = domain.MatchPipeline(patterns, p)
+	}
+	return slices.DeleteFunc(out, func(a domain.ReleaseApproval) bool { return !match[a.PipelineID] }), nil
 }
 
 // PickApproval chooses which pending approval of a stage the user acts on: their own when it
@@ -445,7 +459,7 @@ func (c *Client) PickApproval(ctx context.Context, project string, rel domain.Re
 	if len(stage.PendingApprovals) == 0 {
 		return domain.ReleaseApproval{}, fmt.Errorf("%s has no pending approval on %s", rel.Name, stage.Name)
 	}
-	mine, _ := c.MyPendingApprovals(ctx, project)
+	mine, _ := c.MyPendingApprovals(ctx, project, nil)
 	return pickApproval(stage, mine), nil
 }
 
@@ -480,7 +494,7 @@ func (c *Client) PendingBefore(ctx context.Context, project string, rel domain.R
 	if len(stages) == 0 {
 		return nil, nil
 	}
-	mine, _ := c.MyPendingApprovals(ctx, project)
+	mine, _ := c.MyPendingApprovals(ctx, project, nil)
 	out := make([]domain.ReleaseApproval, len(stages))
 	for i, s := range stages {
 		out[i] = pickApproval(s, mine)

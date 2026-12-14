@@ -376,3 +376,18 @@ func TestBranchKeyInListAndTree(t *testing.T) {
 	}
 	_ = got
 }
+
+// A tree that leaves items out says so in the status line.
+func TestTreeNote(t *testing.T) {
+	tv := NewTreeView("t", &Actions{}, nil)
+	tv.SetSize(80, 20)
+	tree := sampleTree()
+	tree.Note = "only the 1000 most recently changed items were loaded"
+	_, cmd := tv.Update(treeLoadedMsg{screen: tv.id, tree: tree})
+	if msg, ok := run(cmd).(StatusMsg); !ok || msg.Err || msg.Text != tree.Note {
+		t.Errorf("status %#v", run(cmd))
+	}
+	if _, cmd := tv.Update(treeLoadedMsg{screen: tv.id, tree: sampleTree()}); cmd != nil {
+		t.Errorf("no note, no status: %#v", run(cmd))
+	}
+}

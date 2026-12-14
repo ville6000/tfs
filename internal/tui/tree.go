@@ -281,6 +281,9 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		t.err = nil
 		t.tree = &msg.tree
 		t.flatten()
+		if msg.tree.Note != "" {
+			return t, Status(msg.tree.Note)
+		}
 		return t, nil
 	case workItemChangedMsg:
 		if t.tree != nil {

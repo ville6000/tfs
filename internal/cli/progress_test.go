@@ -159,3 +159,31 @@ func TestWorkItemProgress(t *testing.T) {
 		t.Errorf("--all should show every state: %s", q)
 	}
 }
+
+// A tree whose query stopped at --top says so: older items are not in it.
+func TestWorkItemTreeTopNote(t *testing.T) {
+	srv, _ := progressServer(t) // its queries match items 1, 2 and 3
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("TFS_PAT", "x")
+	t.Setenv("TFS_ALLOW_INSECURE", "1")
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+		t.Fatal(err)
+	}
+
+	note := "note: only the 3 most recently changed items were loaded (--top); older ones are not shown"
+	_, errOut, err := runCLIWith(t, nil, "wi", "tree", "-p", "P", "-n", "3", "--no-tui")
+	if err != nil || !strings.Contains(errOut, note) {
+		t.Errorf("tree -n 3: %v\n%s", err, errOut)
+	}
+	if _, errOut, err = runCLIWith(t, nil, "wi", "tree", "-p", "P", "-n", "4", "--no-tui"); err != nil || errOut != "" {
+		t.Errorf("tree -n 4: %v\n%s", err, errOut)
+	}
+	out, err := runCLI(t, "wi", "progress", "-p", "P", "-n", "3", "--json")
+	if err != nil || !strings.Contains(out, `"note": "only the 3 most recently changed items`) {
+		t.Errorf("progress json: %v\n%s", err, out)
+	}
+}

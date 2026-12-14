@@ -128,12 +128,16 @@ func TestListHierarchyBackfillsParents(t *testing.T) {
 			return 200, map[string]any{"value": []any{nil}}
 		}
 	})
-	items, err := c.ListHierarchy(context.Background(), domain.WorkItemQuery{Project: "P", Top: 10})
+	items, limited, err := c.ListHierarchy(context.Background(), domain.WorkItemQuery{Project: "P", Top: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 || calls != 3 {
-		t.Errorf("items=%d calls=%d", len(items), calls)
+	if len(items) != 2 || calls != 3 || limited {
+		t.Errorf("items=%d calls=%d limited=%v", len(items), calls, limited)
+	}
+	// One match fills --top 1, so older matches may have been left out.
+	if _, limited, err := c.ListHierarchy(context.Background(), domain.WorkItemQuery{Project: "P", Top: 1}); err != nil || !limited {
+		t.Errorf("--top 1: limited=%v %v", limited, err)
 	}
 }
 

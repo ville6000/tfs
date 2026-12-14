@@ -143,7 +143,7 @@ type PullRequestQuery struct {
 	Status     string
 	Top        int
 	Creator    string // case-insensitive substring of the creator's display name
-	Repository string // exact (case-insensitive) repository name
+	Repository string // repository name or id; only its pull requests are listed
 }
 
 // Validate checks the query and normalizes the status casing.
@@ -166,14 +166,11 @@ func (q *PullRequestQuery) Validate() error {
 	return nil
 }
 
-// FilterPullRequests applies the client-side creator and repository filters.
+// FilterPullRequests applies the creator filter, which the server cannot apply to a name.
 func FilterPullRequests(prs []PullRequest, q PullRequestQuery) []PullRequest {
 	out := prs[:0:0]
 	for _, p := range prs {
 		if q.Creator != "" && !strings.Contains(strings.ToLower(p.CreatedBy), strings.ToLower(q.Creator)) {
-			continue
-		}
-		if q.Repository != "" && !strings.EqualFold(p.Repository, q.Repository) {
 			continue
 		}
 		out = append(out, p)

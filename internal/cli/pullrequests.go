@@ -49,25 +49,31 @@ func (a *App) prListCmd() *cobra.Command {
 			if err := q.Validate(); err != nil {
 				return err
 			}
-			load := func(ctx context.Context) ([]domain.PullRequest, error) { return client.ListPullRequests(ctx, q) }
+			load := func(ctx context.Context) ([]domain.PullRequest, string, error) {
+				return client.ListPullRequests(ctx, q)
+			}
 			if a.interactive() {
 				return tui.Run(tui.NewPullRequestList(q.Project+" pull requests", a.actions(), load))
 			}
-			prs, err := load(ctx)
+			prs, note, err := load(ctx)
 			if err != nil {
 				return err
 			}
 			if a.jsonOut {
-				return output.JSON(a.out, prs)
+				err = output.JSON(a.out, prs)
+			} else {
+				output.PullRequests(a.out, prs, a.width())
 			}
-			output.PullRequests(a.out, prs, a.width())
-			return nil
+			if note != "" {
+				fmt.Fprintln(a.errOut, "note: "+note)
+			}
+			return err
 		},
 	}
 	fl := cmd.Flags()
 	fl.StringVar(&q.Status, "status", q.Status, "Active, Abandoned, Completed or All")
 	fl.StringVar(&q.Creator, "creator", "", "only PRs whose author name contains this text")
-	fl.StringVar(&q.Repository, "repo", "", "only PRs in this repository")
+	fl.StringVar(&q.Repository, "repo", "", "only PRs in this repository (name or id)")
 	fl.IntVarP(&q.Top, "top", "n", q.Top, fmt.Sprintf("maximum PRs to fetch (1-%d)", domain.MaxPullRequestTop))
 	return cmd
 }
@@ -92,7 +98,7 @@ func (a *App) pickPullRequest(ctx context.Context, args []string, title string) 
 		}
 		q := domain.PullRequestQuery{Project: project, Status: "Active", Top: domain.MaxPullRequestTop}
 		var picked int
-		if id, err = tui.Pick(tui.NewPullRequestPicker(title, a.actions(), func(ctx context.Context) ([]domain.PullRequest, error) {
+		if id, err = tui.Pick(tui.NewPullRequestPicker(title, a.actions(), func(ctx context.Context) ([]domain.PullRequest, string, error) {
 			return client.ListPullRequests(ctx, q)
 		}, &picked), &picked); err != nil {
 			return domain.PullRequest{}, err

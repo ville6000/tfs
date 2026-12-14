@@ -57,7 +57,7 @@ func TestNewPullRequestFromList(t *testing.T) {
 				}}, nil
 		},
 	}
-	l := NewPullRequestList("prs", act, func(context.Context) ([]domain.PullRequest, error) { return nil, nil })
+	l := NewPullRequestList("prs", act, func(context.Context) ([]domain.PullRequest, string, error) { return nil, "", nil })
 	l.SetSize(100, 20)
 	if !strings.Contains(helpText(l.Help()), "n new PR") {
 		t.Error("help should mention n")

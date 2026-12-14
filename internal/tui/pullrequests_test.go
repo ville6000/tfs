@@ -15,8 +15,20 @@ import (
 	"github.com/ville6000/tfs/internal/domain"
 )
 
+// A note on what the list leaves out is shown in the status line.
+func TestPullRequestListNote(t *testing.T) {
+	l := NewPullRequestList("prs", &Actions{}, nil)
+	_, cmd := l.Update(pullRequestsLoadedMsg{screen: l.id, note: "only the newest 50 pull requests were searched"})
+	if msg, ok := run(cmd).(StatusMsg); !ok || msg.Err || msg.Text != "only the newest 50 pull requests were searched" {
+		t.Errorf("status %#v", run(cmd))
+	}
+	if _, cmd := l.Update(pullRequestsLoadedMsg{screen: l.id}); cmd != nil {
+		t.Errorf("no note, no status: %#v", run(cmd))
+	}
+}
+
 func TestPullRequestListMarks(t *testing.T) {
-	l := NewPullRequestList("prs", &Actions{}, func(context.Context) ([]domain.PullRequest, error) { return nil, nil })
+	l := NewPullRequestList("prs", &Actions{}, func(context.Context) ([]domain.PullRequest, string, error) { return nil, "", nil })
 	l.SetSize(120, 10)
 	l.Update(pullRequestsLoadedMsg{screen: l.id, prs: []domain.PullRequest{
 		{ID: 5, Status: "active", Title: "Fix login", MergeStatus: "conflicts"},

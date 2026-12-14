@@ -69,7 +69,7 @@ func (g Git) CurrentBranch(ctx context.Context) (string, error) {
 
 // RemoteURL returns the URL of a remote.
 func (g Git) RemoteURL(ctx context.Context, remote string) (string, error) {
-	return g.run(ctx, "remote", "get-url", remote)
+	return g.run(ctx, "remote", "get-url", "--", remote)
 }
 
 // CommitSubjects returns the subjects of the non-merge commits in HEAD but not in base,
@@ -99,7 +99,7 @@ const (
 // push is refused, which is reported as PushRejected rather than an error.
 func (g Git) Push(ctx context.Context, remote, branch string) (PushResult, error) {
 	ref := "refs/heads/" + branch
-	out, err := g.run(ctx, "push", "--porcelain", remote, ref+":"+ref)
+	out, err := g.run(ctx, "push", "--porcelain", "--", remote, ref+":"+ref)
 	// --porcelain prints "<flag>\t<from>:<to>\t<summary>" for each ref.
 	for _, line := range strings.Split(out, "\n") {
 		flag, rest, ok := strings.Cut(line, "\t")
@@ -137,7 +137,9 @@ func (g Git) setUpstream(ctx context.Context, remote, branch string) error {
 
 // Fetch fetches a branch from a remote, updating the remote-tracking ref.
 func (g Git) Fetch(ctx context.Context, remote, branch string) error {
-	_, err := g.run(ctx, "fetch", remote, fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", branch, remote, branch))
+	// "--": the remote comes from config, which a repository can set; "--upload-pack=<cmd>" as
+	// a remote must not become an option that runs <cmd>.
+	_, err := g.run(ctx, "fetch", "--", remote, fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", branch, remote, branch))
 	return err
 }
 

@@ -344,3 +344,36 @@ func TestPush(t *testing.T) {
 		t.Errorf("hook refusal: %v", err)
 	}
 }
+
+// The remote comes from config, which a repository's own config file can set. A remote that
+// looks like an option must be refused, not run as one.
+func TestRemoteIsNotAnOption(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	ctx := context.Background()
+	tmp := t.TempDir()
+	origin, clone := filepath.Join(tmp, "origin"), filepath.Join(tmp, "clone")
+	if err := os.MkdirAll(origin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run(t, origin, "init", "-q", "-b", "main")
+	run(t, origin, "commit", "-q", "--allow-empty", "-m", "init")
+	run(t, tmp, "clone", "-q", origin, clone)
+
+	marker := filepath.Join(tmp, "ran")
+	remote := "--upload-pack=touch " + filepath.ToSlash(marker) + ";"
+	g := Git{Dir: clone, NoPrompt: true}
+	if err := g.Fetch(ctx, remote, "main"); err == nil {
+		t.Error("fetch: expected an error")
+	}
+	if _, err := g.Push(ctx, remote, "main"); err == nil {
+		t.Error("push: expected an error")
+	}
+	if _, err := g.RemoteURL(ctx, remote); err == nil {
+		t.Error("remote get-url: expected an error")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a remote starting with - ran a command")
+	}
+}

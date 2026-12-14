@@ -398,14 +398,45 @@ func TestCurrentUser(t *testing.T) {
 }
 
 func TestCurrentUserServerShape(t *testing.T) {
-	c, _ := server(t, func(*http.Request, string) (int, any) {
+	c, reqs := server(t, func(*http.Request, string) (int, any) {
 		return 200, map[string]any{"authenticatedUser": map[string]any{
 			"id": "u1", "providerDisplayName": "Me Myself",
 			"properties": map[string]any{"Account": map[string]string{"$type": "System.String", "$value": "DOMAIN\\me"}},
 		}}
 	})
-	if u, err := c.CurrentUser(context.Background()); err != nil || u != "DOMAIN\\me" {
-		t.Errorf("got %q %v", u, err)
+	ctx := context.Background()
+	for range 2 {
+		if u, err := c.CurrentUser(ctx); err != nil || u != "DOMAIN\\me" {
+			t.Errorf("got %q %v", u, err)
+		}
+	}
+	// The display name comes from the same answer, which is asked for once.
+	if name, err := c.MyDisplayName(ctx); err != nil || name != "Me Myself" || len(*reqs) != 1 {
+		t.Errorf("display name %q %v after %d requests", name, err, len(*reqs))
+	}
+}
+
+// Without a unique name or account, the mail address and then the display name identify the user.
+func TestCurrentUserFallbacks(t *testing.T) {
+	for _, tc := range []struct {
+		user map[string]string
+		want string
+	}{
+		{map[string]string{"mailAddress": "me@example.com", "displayName": "Me"}, "me@example.com"},
+		{map[string]string{"customDisplayName": "Me Myself"}, "Me Myself"},
+	} {
+		c, _ := server(t, func(*http.Request, string) (int, any) {
+			return 200, map[string]any{"authenticatedUser": tc.user}
+		})
+		if u, err := c.CurrentUser(context.Background()); err != nil || u != tc.want {
+			t.Errorf("%v: got %q %v, want %q", tc.user, u, err, tc.want)
+		}
+	}
+	c, _ := server(t, func(*http.Request, string) (int, any) {
+		return 200, map[string]any{"authenticatedUser": map[string]string{"id": "u1"}}
+	})
+	if _, err := c.CurrentUser(context.Background()); err == nil {
+		t.Error("no identity: expected an error")
 	}
 }
 

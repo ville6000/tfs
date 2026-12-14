@@ -106,7 +106,9 @@ func (a *Actions) worktree(w domain.WorkItem) tea.Cmd {
 		return nil
 	}
 	return Busy("creating worktree", func() tea.Msg {
-		branch, path, err := a.Worktree(context.Background(), w)
+		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+		defer cancel()
+		branch, path, err := a.Worktree(ctx, w)
 		if err != nil {
 			return StatusMsg{Text: err.Error(), Err: true}
 		}
@@ -122,7 +124,9 @@ func (a *Actions) branch(w domain.WorkItem) tea.Cmd {
 }
 
 func (a *Actions) branchMsg(w domain.WorkItem) tea.Msg {
-	msg, err := a.Branch(context.Background(), w)
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	msg, err := a.Branch(ctx, w)
 	if err != nil {
 		return StatusMsg{Text: err.Error(), Err: true}
 	}
@@ -152,7 +156,9 @@ func (a *Actions) checkout(pr domain.PullRequest, worktree bool) tea.Cmd {
 		label = "creating worktree"
 	}
 	return Busy(label, func() tea.Msg {
-		msg, err := a.CheckoutPR(context.Background(), pr, worktree)
+		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+		defer cancel()
+		msg, err := a.CheckoutPR(ctx, pr, worktree)
 		if err != nil {
 			return StatusMsg{Text: err.Error(), Err: true}
 		}
@@ -160,17 +166,17 @@ func (a *Actions) checkout(pr domain.PullRequest, worktree bool) tea.Cmd {
 	})
 }
 
-// pullRequestTimeout bounds the git and server calls behind the new pull request form. git
-// cannot ask for credentials under the TUI, but a remote that stops answering must not leave
-// the form waiting forever.
-const pullRequestTimeout = 5 * time.Minute
+// gitTimeout bounds the actions that run git: a branch or worktree for a work item, checking out a
+// pull request, and the new pull request form. git cannot ask for credentials under the TUI,
+// but a remote that stops answering must not leave the spinner or the form waiting forever.
+const gitTimeout = 5 * time.Minute
 
 func (a *Actions) newPR() tea.Cmd {
 	if a.PreparePR == nil {
 		return nil
 	}
 	return Busy("reading the current branch", func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), pullRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 		defer cancel()
 		prep, err := a.PreparePR(ctx)
 		if err != nil {
@@ -184,7 +190,7 @@ func (a *Actions) newPR() tea.Cmd {
 // the error otherwise.
 func (a *Actions) createPR(form int64, prep PullRequestPrep, d domain.PullRequestDraft, addCommits bool) tea.Cmd {
 	return Busy("creating pull request", func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), pullRequestTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 		defer cancel()
 		pr, warning, err := prep.Create(ctx, d, addCommits)
 		if err != nil {

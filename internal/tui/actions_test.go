@@ -332,3 +332,31 @@ func TestHomeWorkItemActions(t *testing.T) {
 	comment(t, cmd, "ok")
 	checkCalls(t, calls, "update #8 System.State=Resolved", "comment #8 ok")
 }
+
+// The actions that run git have a deadline, so a remote that stops answering cannot keep the
+// spinner going forever.
+func TestGitActionsHaveDeadline(t *testing.T) {
+	var deadlines []bool
+	note := func(ctx context.Context) {
+		_, ok := ctx.Deadline()
+		deadlines = append(deadlines, ok)
+	}
+	act := &Actions{
+		Worktree: func(ctx context.Context, _ domain.WorkItem) (string, string, error) {
+			note(ctx)
+			return "feature/1-x", "/tmp/x", nil
+		},
+		Branch: func(ctx context.Context, _ domain.WorkItem) (string, error) { note(ctx); return "ok", nil },
+		CheckoutPR: func(ctx context.Context, _ domain.PullRequest, _ bool) (string, error) {
+			note(ctx)
+			return "ok", nil
+		},
+	}
+	runAll(act.worktree(domain.WorkItem{ID: 1}))
+	runAll(act.branch(domain.WorkItem{ID: 1}))
+	runAll(act.checkout(domain.PullRequest{ID: 1}, false))
+	runAll(act.checkout(domain.PullRequest{ID: 1}, true))
+	if !reflect.DeepEqual(deadlines, []bool{true, true, true, true}) {
+		t.Errorf("deadlines %v; want one for each action", deadlines)
+	}
+}

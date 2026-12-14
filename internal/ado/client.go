@@ -40,9 +40,8 @@ type Client struct {
 	users        map[string]domain.User // lowercase identity id → cached entry
 	usersUnsaved bool                   // the last save failed; users holds entries not yet stored
 
-	meOnce sync.Once
-	me     me
-	meErr  error
+	meMu sync.Mutex
+	me   *me // the server's answer, nil until a call succeeds
 
 	// Group memberships of the user, read once: the descriptors of the groups they belong to,
 	// and for identities looked up so far, whether they are one of those groups (by id).

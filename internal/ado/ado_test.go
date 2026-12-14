@@ -390,6 +390,30 @@ func TestCurrentUserServerShape(t *testing.T) {
 	}
 }
 
+// A failed "who am I" is asked again on the next call, and a successful one is kept.
+func TestWhoAmIRetriesAfterFailure(t *testing.T) {
+	down := true
+	c, reqs := server(t, func(*http.Request, string) (int, any) {
+		if down {
+			return 503, map[string]string{"message": "unavailable"}
+		}
+		return 200, map[string]any{"authenticatedUser": map[string]string{"id": "u1", "displayName": "Me"}}
+	})
+	ctx := context.Background()
+	if _, err := c.MyDisplayName(ctx); err == nil {
+		t.Fatal("expected an error while the server is down")
+	}
+	down = false
+	for range 2 {
+		if name, err := c.MyDisplayName(ctx); err != nil || name != "Me" {
+			t.Fatalf("after recovery: %q %v", name, err)
+		}
+	}
+	if len(*reqs) != 2 {
+		t.Errorf("%d requests; want one failed and one kept", len(*reqs))
+	}
+}
+
 func TestTypeCategories(t *testing.T) {
 	c, reqs := server(t, func(*http.Request, string) (int, any) {
 		return 200, map[string]any{"value": []any{map[string]any{

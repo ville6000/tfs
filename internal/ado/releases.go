@@ -381,30 +381,35 @@ type me struct {
 	ID, DisplayName, UniqueName string
 }
 
+// whoAmI asks the server who the authenticated user is, once: the answer is kept, but a failure
+// is not, so a network that was down when tfs started does not break every later refresh.
 func (c *Client) whoAmI(ctx context.Context) (me, error) {
-	c.meOnce.Do(func() {
-		var payload struct {
-			AuthenticatedUser struct {
-				ID                  string `json:"id"`
-				ProviderDisplayName string `json:"providerDisplayName"`
-				CustomDisplayName   string `json:"customDisplayName"`
-				DisplayName         string `json:"displayName"`
-				UniqueName          string `json:"uniqueName"`
-			} `json:"authenticatedUser"`
+	c.meMu.Lock()
+	defer c.meMu.Unlock()
+	if c.me != nil {
+		return *c.me, nil
+	}
+	var payload struct {
+		AuthenticatedUser struct {
+			ID                  string `json:"id"`
+			ProviderDisplayName string `json:"providerDisplayName"`
+			CustomDisplayName   string `json:"customDisplayName"`
+			DisplayName         string `json:"displayName"`
+			UniqueName          string `json:"uniqueName"`
+		} `json:"authenticatedUser"`
+	}
+	if err := c.get(ctx, c.collection+"/_apis/connectionData", &payload); err != nil {
+		return me{}, err
+	}
+	u := payload.AuthenticatedUser
+	name := u.CustomDisplayName
+	for _, v := range []string{u.ProviderDisplayName, u.DisplayName} {
+		if name == "" {
+			name = v
 		}
-		if c.meErr = c.get(ctx, c.collection+"/_apis/connectionData", &payload); c.meErr != nil {
-			return
-		}
-		u := payload.AuthenticatedUser
-		name := u.CustomDisplayName
-		for _, v := range []string{u.ProviderDisplayName, u.DisplayName} {
-			if name == "" {
-				name = v
-			}
-		}
-		c.me = me{ID: u.ID, DisplayName: name, UniqueName: u.UniqueName}
-	})
-	return c.me, c.meErr
+	}
+	c.me = &me{ID: u.ID, DisplayName: name, UniqueName: u.UniqueName}
+	return *c.me, nil
 }
 
 // MyPendingApprovals lists release approvals waiting for the authenticated user, including

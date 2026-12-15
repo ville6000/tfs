@@ -38,6 +38,38 @@ type workItemUpdate struct {
 	Rev       int                    `json:"rev"`
 	RevisedBy identityRef            `json:"revisedBy"`
 	Fields    map[string]fieldChange `json:"fields"`
+	// Relations are the links added, removed or updated, by "added", "removed" and "updated".
+	Relations map[string][]struct {
+		Rel string `json:"rel"`
+	} `json:"relations"`
+}
+
+// bookkeeping are the fields the server keeps up on every revision, or when a link is added,
+// and the one a build sets on the items it integrates.
+var bookkeeping = map[string]bool{
+	"System.Rev": true, "System.AuthorizedDate": true, "System.RevisedDate": true, fieldChangedDate: true,
+	"System.ChangedBy": true, "System.AuthorizedAs": true, "System.PersonId": true, "System.Watermark": true,
+	"System.CommentCount": true, "System.ExternalLinkCount": true, "System.HyperLinkCount": true,
+	"System.RelatedLinkCount": true, "System.RemoteLinkCount": true, "Microsoft.VSTS.Build.IntegrationBuild": true,
+}
+
+// own reports whether the revision is the user's own work rather than a tool's: it changed a
+// field other than the bookkeeping ones, or a link other than an artifact link (a commit, branch,
+// pull request, build or deployment), which tools add for you.
+func (u workItemUpdate) own() bool {
+	for f := range u.Fields {
+		if !bookkeeping[f] {
+			return true
+		}
+	}
+	for _, links := range u.Relations {
+		for _, l := range links {
+			if l.Rel != "ArtifactLink" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // changed is when the revision was made. Its revisedDate is not: that is when the next revision
@@ -49,10 +81,13 @@ func (u workItemUpdate) changed() time.Time {
 }
 
 // changes says what the revision did: created the item, moved its state, assigned it or added a
-// comment; "edited" for anything else.
+// comment; "edited" for anything else, and nothing when it was not the user's own work.
 func (u workItemUpdate) changes() []string {
 	if u.Rev == 1 {
 		return []string{"created"}
+	}
+	if !u.own() {
+		return nil
 	}
 	var out []string
 	if f, ok := u.Fields[fieldState]; ok {

@@ -23,18 +23,6 @@ type Activity struct {
 	Errors map[string]string `json:"errors,omitempty"`
 }
 
-// Failures lists the sections that could not be loaded, as "work items: <why>", in the order
-// they are shown.
-func (a Activity) Failures() []string {
-	var out []string
-	for _, s := range [][2]string{{"workItems", "work items"}, {"pullRequests", "pull requests"}, {"builds", "builds"}} {
-		if msg, ok := a.Errors[s[0]]; ok {
-			out = append(out, s[1]+": "+msg)
-		}
-	}
-	return out
-}
-
 // WorkItemActivity is a work item and what the user did to it, oldest first, such as "created",
 // "Active → Resolved" or "commented". Last is when they last changed it.
 type WorkItemActivity struct {

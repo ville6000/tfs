@@ -56,10 +56,3 @@ func TestPullRequestActivities(t *testing.T) {
 		t.Errorf("got %q, want %q", strings.Join(got, "|"), want)
 	}
 }
-
-func TestActivityFailures(t *testing.T) {
-	a := Activity{Errors: map[string]string{"builds": "no scope", "workItems": "boom"}}
-	if got := strings.Join(a.Failures(), "|"); got != "work items: boom|builds: no scope" {
-		t.Errorf("failures %q", got)
-	}
-}

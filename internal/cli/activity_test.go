@@ -93,7 +93,8 @@ func TestActivity(t *testing.T) {
 	}
 	// Work items first, then pull requests, builds last.
 	at := -1
-	for _, want := range []string{"WHEN", "7   Task          Active → Resolved  Fix the login page", "Pull request  created", "web: Login fix", "Build", "failed", "web-ci · main"} {
+	for _, want := range []string{"Work items (1)", "7   Task  Active → Resolved  Fix the login page",
+		"Pull requests (1)", "40  web   created  Login fix", "Builds (1)", "9   ✘ failed  web-ci    main"} {
 		i := strings.Index(out, want)
 		if i < 0 || i < at {
 			t.Fatalf("%q missing or out of order in\n%s", want, out)

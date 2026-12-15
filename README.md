@@ -163,14 +163,17 @@ tfs activity --since 2026-12-07 --until 2026-12-11
 tfs activity --since 2026-12-01 --json       # --until defaults to today
 ```
 
-Lists what you did in the project, in your local time zone:
+Lists what you did in the project, in your local time zone, in a section for each kind with
+its count:
 
 - **Work items** you changed, with what you did to each: `created`, a state change such as
-  `Active → Resolved`, `assigned to …`, `commented`, or `edited` for any other change.
+  `Active → Resolved`, `assigned to …`, `commented`, or `edited` for any other change. Links that
+  tools add for you (to a commit, branch, pull request, build or deployment) do not count.
 - **Pull requests** of yours that were created, completed or abandoned.
 - **Builds** you queued.
 
-`enter` opens the work item, pull request or build, `o` opens it in the browser and `/` filters.
+`enter` opens the work item, pull request or build, `o` opens it in the browser and `tab` moves
+to the next section.
 Reviews you voted on and commits are not included. tfs reads the history of the 200 work items
 you changed that changed most recently, and your newest 200 pull requests, and says when that
 may have left something out.

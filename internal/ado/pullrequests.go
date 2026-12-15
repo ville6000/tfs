@@ -23,6 +23,7 @@ type pullRequestResponse struct {
 	IsDraft       bool        `json:"isDraft"`
 	MergeStatus   string      `json:"mergeStatus"`
 	CreationDate  apiTime     `json:"creationDate"`
+	ClosedDate    apiTime     `json:"closedDate"`
 	SourceRefName string      `json:"sourceRefName"`
 	TargetRefName string      `json:"targetRefName"`
 	CreatedBy     identityRef `json:"createdBy"`
@@ -118,6 +119,7 @@ func (c *Client) mapPullRequest(r pullRequestResponse, project string) domain.Pu
 		CreatedBy:    r.CreatedBy.DisplayName,
 		CreatedByID:  r.CreatedBy.ID,
 		Created:      r.CreationDate.Time,
+		Closed:       r.ClosedDate.Time,
 		SourceBranch: domain.TrimRef(r.SourceRefName),
 		TargetBranch: domain.TrimRef(r.TargetRefName),
 		Repository:   r.Repository.Name,

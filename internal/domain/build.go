@@ -103,7 +103,9 @@ type BuildQuery struct {
 	Branch       string // refs/heads/... or a plain branch name
 	RequestedFor string // display name
 	Result       string // succeeded, partiallySucceeded, failed, canceled
-	Top          int
+	// MinTime and MaxTime, when set, keep builds queued in that span.
+	MinTime, MaxTime time.Time
+	Top              int
 }
 
 // BuildIssue is an error or warning a timeline record reported.

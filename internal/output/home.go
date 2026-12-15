@@ -76,3 +76,27 @@ func Home(w io.Writer, h domain.Home, now time.Time, width int) {
 
 	section(ui.HomeBuilds, len(h.Builds), "builds", func() { Builds(w, h.Builds, now, width) })
 }
+
+// Activity prints what the user did, work items first and builds last, then the sections that
+// could not be loaded and what may be missing.
+func Activity(w io.Writer, a domain.Activity, width int) {
+	entries := ui.ActivityEntries(a)
+	if len(entries) == 0 {
+		lipgloss.Fprintln(w, ui.Muted.Render("No activity found."))
+	} else {
+		rows := make([][]Cell, len(entries))
+		for i, e := range entries {
+			rows[i] = make([]Cell, len(e.Cells))
+			for j, text := range e.Cells {
+				rows[i][j] = Cell{Text: text, Style: e.Styles[j]}
+			}
+		}
+		Table(w, ui.ActivityColumns, rows, width)
+	}
+	for _, f := range a.Failures() {
+		lipgloss.Fprintln(w, ui.Danger.Render("error: "+f))
+	}
+	for _, n := range a.Notes {
+		lipgloss.Fprintln(w, ui.Warn.Render("note: "+n))
+	}
+}

@@ -22,6 +22,8 @@ enter details • o open in browser • s set state • a assign to me • w wor
 - **Home screen** — `tfs` on its own shows what waits for you: pull requests to review, including
   those assigned to a group or team you belong to, and release approvals; and how your own pull
   requests, builds and user stories are doing.
+- **Activity** — what you did on a day or over a few days: the work items you changed and how
+  (created, Active → Resolved, commented, …), your pull requests created or closed, and your builds.
 - **Work items** — list, filter, show (description, repro steps, acceptance criteria, comments
   rendered as Markdown), create, update state/title/assignee/description/acceptance criteria/repro
   steps, comment, open in the browser.
@@ -110,6 +112,7 @@ defined** scopes and grant only what you use:
 | Release — Read             | `release` dashboard, history, `release show`, `release approvals` |
 | Build — Read, Work Items — Read | the work items of a release (`release show`)        |
 | Release — Read, write, execute & manage | `release approve`, `release reject`             |
+| Work Items — Read, Code — Read, Build — Read | `activity` (a section the token lacks the scope for shows the error) |
 
 `pr checkout`, `pr create --submit` and `wi worktree` run your local `git`, which uses your normal git credentials.
 Inside the interactive views `git` cannot ask for a password or passphrase, so pushing from the
@@ -149,6 +152,28 @@ there too, e.g. `c` checks out a pull request, `a` approves a pull request waiti
 or a release, `m` sets your pull request to auto-complete and `s` sets a work item's state. Finding reviews requested from your groups reads your group memberships, which needs
 the Identity "Read" scope; without it, the screen says so and shows the reviews requested from
 you only. A section the token lacks the scope for shows the error and the rest still load.
+
+### Activity
+
+```bash
+tfs activity                                 # what you did today
+tfs activity yesterday
+tfs activity 2026-12-10
+tfs activity --since 2026-12-07 --until 2026-12-11
+tfs activity --since 2026-12-01 --json       # --until defaults to today
+```
+
+Lists what you did in the project, in your local time zone:
+
+- **Work items** you changed, with what you did to each: `created`, a state change such as
+  `Active → Resolved`, `assigned to …`, `commented`, or `edited` for any other change.
+- **Pull requests** of yours that were created, completed or abandoned.
+- **Builds** you queued.
+
+`enter` opens the work item, pull request or build, `o` opens it in the browser and `/` filters.
+Reviews you voted on and commits are not included. tfs reads the history of the 200 work items
+you changed that changed most recently, and your newest 200 pull requests, and says when that
+may have left something out.
 
 ### Work items
 

@@ -172,11 +172,13 @@ func (a *App) wiTreeCmd() *cobra.Command {
 		Long: `Show the work item hierarchy.
 
 Without an id, the whole project is shown, or with --team (alias --board) the items on that
-team's board; with an id, that item and its ancestors.
+team's board; with an id, that item with its ancestors and everything below it.
 Ancestors of matching items stay visible (dimmed) so the hierarchy stays connected.
+Closed and Removed items are hidden unless requested with --all or --state.
 Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 		Example: `  tfs wi tree
   tfs wi tree 1234
+  tfs wi tree 1234 --all
   tfs wi tree -t epic -t feature -t user-story
   tfs wi tree -T task -S removed
   tfs wi tree --board "Team A"`,
@@ -193,7 +195,7 @@ Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 					return err
 				}
 			}
-			inc, exc, err := f.stateFilters(id == 0)
+			inc, exc, err := f.stateFilters(true)
 			if err != nil {
 				return err
 			}
@@ -211,12 +213,24 @@ Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 			title := ""
 			if id > 0 {
 				title = fmt.Sprintf("tree #%d", id)
+				var orderField *string
 				load = func(ctx context.Context) (domain.Tree, error) {
 					chain, err := client.AncestorChain(ctx, id)
 					if err != nil {
 						return domain.Tree{}, err
 					}
-					return domain.BuildChain(chain, filter), nil
+					project := chain[0].Project
+					if orderField == nil {
+						f, _ := client.BacklogOrderField(ctx, project, "")
+						orderField = &f
+					}
+					descendants, err := client.Descendants(ctx, project, id, *orderField)
+					if err != nil {
+						return domain.Tree{}, err
+					}
+					tree := domain.BuildFocus(chain, descendants, filter)
+					tree.Ordered = *orderField != ""
+					return tree, nil
 				}
 			} else {
 				project, err := a.resolveProject(ctx)

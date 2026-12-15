@@ -22,6 +22,9 @@ type Tree struct {
 	Orphans []*TreeNode `json:"orphans,omitempty"`
 	// Ordered reports that siblings are in backlog order, so they can be reordered.
 	Ordered bool `json:"-"`
+	// Focus, when set, is the item the tree was built around: only items below it have all
+	// their siblings loaded, so only they can be reordered.
+	Focus int `json:"-"`
 	// Note says what the tree leaves out, such as the items past --top.
 	Note string `json:"note,omitempty"`
 }
@@ -62,21 +65,45 @@ func BuildForest(items []WorkItem, filter Filter) Tree {
 	return tree
 }
 
-// BuildChain builds a single path from the root down to the focus item. chain is ordered from
-// the focus item up to its topmost ancestor.
-func BuildChain(chain []WorkItem, filter Filter) Tree {
-	var current *TreeNode
-	for _, it := range chain {
-		n := &TreeNode{Item: it, Matches: filter.Matches(it)}
-		if current != nil {
-			n.Children = []*TreeNode{current}
-		}
-		current = n
-	}
-	if current == nil {
+// BuildFocus builds the path from the topmost ancestor down to the focus item and, below it, the
+// focus item's descendants, pruning descendant branches with no matching item. chain is ordered
+// from the focus item up to its topmost ancestor; the path is always kept.
+func BuildFocus(chain, descendants []WorkItem, filter Filter) Tree {
+	if len(chain) == 0 {
 		return Tree{}
 	}
-	return Tree{Roots: []*TreeNode{current}}
+	focus := chain[0]
+	childrenOf := map[int][]WorkItem{}
+	for _, it := range descendants {
+		if it.ID != focus.ID {
+			childrenOf[it.ParentID] = append(childrenOf[it.ParentID], it)
+		}
+	}
+	current := buildNode(focus, childrenOf, filter, map[int]bool{})
+	if current == nil {
+		current = &TreeNode{Item: focus, Matches: filter.Matches(focus)}
+	}
+	for _, it := range chain[1:] {
+		current = &TreeNode{Item: it, Matches: filter.Matches(it), Children: []*TreeNode{current}}
+	}
+	return Tree{Roots: []*TreeNode{current}, Focus: focus.ID}
+}
+
+// Below reports whether id is a descendant of ancestor in the tree.
+func (t Tree) Below(ancestor, id int) bool {
+	var find func([]*TreeNode, bool) bool
+	find = func(ns []*TreeNode, under bool) bool {
+		for _, n := range ns {
+			if under && n.Item.ID == id {
+				return true
+			}
+			if find(n.Children, under || n.Item.ID == ancestor) {
+				return true
+			}
+		}
+		return false
+	}
+	return find(t.Roots, false) || find(t.Orphans, false)
 }
 
 func buildNode(it WorkItem, childrenOf map[int][]WorkItem, filter Filter, ancestry map[int]bool) *TreeNode {

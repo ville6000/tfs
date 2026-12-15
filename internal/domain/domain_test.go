@@ -113,11 +113,30 @@ func TestBuildForestCycle(t *testing.T) {
 	}
 }
 
-func TestBuildChain(t *testing.T) {
-	chain := []WorkItem{{ID: 3, Type: "Task"}, {ID: 2, Type: "Feature"}, {ID: 1, Type: "Epic"}}
-	tree := BuildChain(chain, NewFilter(nil, nil, nil, nil))
-	if tree.Roots[0].Item.ID != 1 || tree.Roots[0].Children[0].Children[0].Item.ID != 3 {
-		t.Fatalf("chain: %+v", tree.Roots[0])
+func TestBuildFocus(t *testing.T) {
+	chain := []WorkItem{{ID: 2, Type: "Feature", State: "Closed", ParentID: 1}, {ID: 1, Type: "Epic"}}
+	desc := []WorkItem{
+		{ID: 4, Type: "Task", State: "Closed", ParentID: 3},
+		{ID: 3, Type: "User Story", State: "Active", ParentID: 2},
+		{ID: 5, Type: "User Story", State: "Closed", ParentID: 2},
+	}
+	tree := BuildFocus(chain, desc, NewFilter(nil, nil, nil, []string{"Closed"}))
+	epic := tree.Roots[0]
+	if epic.Item.ID != 1 || tree.Focus != 2 {
+		t.Fatalf("root %+v focus %d", epic.Item, tree.Focus)
+	}
+	feature := epic.Children[0]
+	if feature.Matches || len(feature.Children) != 1 || feature.Children[0].Item.ID != 3 || len(feature.Children[0].Children) != 0 {
+		t.Fatalf("closed items below the focus should be pruned: %+v", feature)
+	}
+	if !tree.Below(2, 3) || tree.Below(2, 2) || tree.Below(2, 1) || tree.Below(3, 2) {
+		t.Error("Below")
+	}
+
+	// The focus item stays even when it and everything below it are filtered out.
+	tree = BuildFocus(chain, []WorkItem{desc[0]}, NewFilter(nil, nil, nil, []string{"Closed"}))
+	if f := tree.Roots[0].Children[0]; f.Item.ID != 2 || len(f.Children) != 0 {
+		t.Fatalf("focus: %+v", f)
 	}
 }
 

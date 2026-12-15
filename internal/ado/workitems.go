@@ -378,6 +378,33 @@ func (c *Client) AncestorChain(ctx context.Context, id int) ([]domain.WorkItem, 
 	return chain, nil
 }
 
+// Descendants returns every item below id in the hierarchy, reading orderField too when set.
+func (c *Client) Descendants(ctx context.Context, project string, id int, orderField string) ([]domain.WorkItem, error) {
+	var payload struct {
+		WorkItemRelations []struct {
+			Target *struct {
+				ID int `json:"id"`
+			} `json:"target"`
+		} `json:"workItemRelations"`
+	}
+	query := fmt.Sprintf("SELECT [System.Id] FROM WorkItemLinks WHERE [Source].[System.Id] = %d AND "+
+		"[System.Links.LinkType] = '%s' MODE (Recursive)", id, relChild)
+	u := c.url("/"+seg(project)+"/_apis/wit/wiql", nil)
+	if err := c.postJSON(ctx, u, map[string]string{"query": query}, &payload); err != nil {
+		return nil, err
+	}
+	// The result lists id itself first (without a source), then one entry per link.
+	var ids []int
+	seen := map[int]bool{id: true}
+	for _, r := range payload.WorkItemRelations {
+		if r.Target != nil && !seen[r.Target.ID] {
+			seen[r.Target.ID] = true
+			ids = append(ids, r.Target.ID)
+		}
+	}
+	return c.workItems(ctx, ids, orderField)
+}
+
 type patchOp struct {
 	Op    string `json:"op"`
 	Path  string `json:"path"`

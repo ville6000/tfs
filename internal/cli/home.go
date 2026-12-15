@@ -67,18 +67,7 @@ func (a *App) home(ctx context.Context) error {
 		return err
 	}
 	patterns := cfg.List("releasePipelines")
-	// An authorization failure of one section, with a token the server accepts, most likely
-	// means the token lacks that section's scope.
-	hint := func(ctx context.Context, err error, scope string) error {
-		var e *ado.APIError
-		if !errors.As(err, &e) || (e.Kind != ado.ErrUnauthorized && e.Kind != ado.ErrForbidden) {
-			return err
-		}
-		if _, werr := client.MyDisplayName(ctx); werr != nil {
-			return werr // the token itself is refused
-		}
-		return fmt.Errorf("server returned %d: %s (the token may lack the %s scope)", e.StatusCode, e.Message, scope)
-	}
+	hint := func(ctx context.Context, err error, scope string) error { return scopeHint(ctx, client, err, scope) }
 	src := tui.HomeSources{
 		PullRequests: func(ctx context.Context) (domain.MyPullRequests, error) {
 			prs, err := client.MyPullRequests(ctx, project)
@@ -130,4 +119,17 @@ func (a *App) home(ctx context.Context) error {
 		return errors.New("could not load the home screen: " + h.Errors["workItems"])
 	}
 	return nil
+}
+
+// scopeHint says that the token may lack scope when the server refuses a section with a token
+// it accepts otherwise: an authorization failure of one section most likely means that.
+func scopeHint(ctx context.Context, client *ado.Client, err error, scope string) error {
+	var e *ado.APIError
+	if !errors.As(err, &e) || (e.Kind != ado.ErrUnauthorized && e.Kind != ado.ErrForbidden) {
+		return err
+	}
+	if _, werr := client.MyDisplayName(ctx); werr != nil {
+		return werr // the token itself is refused
+	}
+	return fmt.Errorf("server returned %d: %s (the token may lack the %s scope)", e.StatusCode, e.Message, scope)
 }

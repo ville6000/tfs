@@ -52,9 +52,11 @@ type workItemResponse struct {
 	} `json:"_links"`
 }
 
-func (r *workItemResponse) str(field string) string {
-	raw, ok := r.Fields[field]
-	if !ok {
+func (r *workItemResponse) str(field string) string { return rawString(r.Fields[field]) }
+
+// rawString reads a field value that is a string or a number; "" for anything else.
+func rawString(raw json.RawMessage) string {
+	if raw == nil {
 		return ""
 	}
 	var s string
@@ -70,9 +72,10 @@ func (r *workItemResponse) str(field string) string {
 
 // identity reads an identity field, which is an object on API 5+ and "Name <domain\user>" on
 // older servers.
-func (r *workItemResponse) identity(field string) string {
-	raw, ok := r.Fields[field]
-	if !ok {
+func (r *workItemResponse) identity(field string) string { return identityName(r.Fields[field]) }
+
+func identityName(raw json.RawMessage) string {
+	if raw == nil {
 		return ""
 	}
 	var obj struct {
@@ -81,7 +84,7 @@ func (r *workItemResponse) identity(field string) string {
 	if json.Unmarshal(raw, &obj) == nil && obj.DisplayName != "" {
 		return obj.DisplayName
 	}
-	s := r.str(field)
+	s := rawString(raw)
 	if i := strings.Index(s, "<"); i > 0 {
 		s = s[:i]
 	}
@@ -187,13 +190,18 @@ func (c *Client) queryIDs(ctx context.Context, q domain.WorkItemQuery) ([]int, e
 	if err := q.Validate(); err != nil {
 		return nil, err
 	}
+	return c.wiqlIDs(ctx, q.Project, BuildWIQL(q), q.Top)
+}
+
+// wiqlIDs runs a flat WIQL query and returns the ids of up to top matching items.
+func (c *Client) wiqlIDs(ctx context.Context, project, query string, top int) ([]int, error) {
 	var payload struct {
 		WorkItems []struct {
 			ID int `json:"id"`
 		} `json:"workItems"`
 	}
-	u := c.url("/"+seg(q.Project)+"/_apis/wit/wiql", url.Values{"$top": {strconv.Itoa(q.Top)}})
-	if err := c.postJSON(ctx, u, map[string]string{"query": BuildWIQL(q)}, &payload); err != nil {
+	u := c.url("/"+seg(project)+"/_apis/wit/wiql", url.Values{"$top": {strconv.Itoa(top)}})
+	if err := c.postJSON(ctx, u, map[string]string{"query": query}, &payload); err != nil {
 		return nil, err
 	}
 	ids := make([]int, 0, len(payload.WorkItems))

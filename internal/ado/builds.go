@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ville6000/tfs/internal/domain"
 )
@@ -93,6 +94,12 @@ func (c *Client) ListBuilds(ctx context.Context, q domain.BuildQuery) ([]domain.
 	}
 	if q.RequestedFor != "" {
 		v.Set("requestedFor", q.RequestedFor)
+	}
+	if !q.MinTime.IsZero() {
+		v.Set("minTime", q.MinTime.UTC().Format(time.RFC3339))
+	}
+	if !q.MaxTime.IsZero() {
+		v.Set("maxTime", q.MaxTime.UTC().Format(time.RFC3339))
 	}
 	if q.Result != "" {
 		v.Set("resultFilter", q.Result)

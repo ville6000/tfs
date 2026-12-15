@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,8 +22,11 @@ type recorded struct {
 func server(t *testing.T, handler func(r *http.Request, body string) (int, any)) (*Client, *[]recorded) {
 	t.Helper()
 	var reqs []recorded
+	var mu sync.Mutex // the client sends some requests in parallel
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
 		reqs = append(reqs, recorded{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Content-Type"), r.Header.Get("Authorization"), string(b)})
 		status, payload := handler(r, string(b))
 		w.Header().Set("Content-Type", "application/json")

@@ -106,6 +106,7 @@ type PullRequest struct {
 	CreatedBy    string     `json:"createdBy"`
 	CreatedByID  string     `json:"-"`
 	Created      time.Time  `json:"created"`
+	Closed       time.Time  `json:"closed,omitzero"` // when it was completed or abandoned
 	SourceBranch string     `json:"sourceBranch"`
 	TargetBranch string     `json:"targetBranch"`
 	Repository   string     `json:"repository"`

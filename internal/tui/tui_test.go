@@ -333,6 +333,28 @@ func TestTreeMoveNeedsBacklogOrder(t *testing.T) {
 	}
 }
 
+// In a tree built around an item, only the items below it have all their siblings loaded.
+func TestFocusTreeMovesOnlyBelowFocus(t *testing.T) {
+	tv := NewTreeView("t", &Actions{}, nil)
+	tv.SetSize(80, 20)
+	tree := domain.BuildFocus(
+		[]domain.WorkItem{{ID: 2, Type: "Feature", Order: 1, ParentID: 1}, {ID: 1, Type: "Epic"}},
+		[]domain.WorkItem{{ID: 3, Type: "Story", Order: 10, ParentID: 2}, {ID: 4, Type: "Story", Order: 20, ParentID: 2}},
+		domain.NewFilter(nil, nil, nil, nil))
+	tree.Ordered = true
+	tv.Update(treeLoadedMsg{screen: tv.id, tree: tree})
+	tv.Update(press("j")) // on #2, the focus item
+	if _, cmd := tv.Update(press("K")); cmd == nil || tv.saving {
+		t.Error("the focus item does not move")
+	}
+	tv.Update(press("j"))
+	tv.Update(press("j")) // on #4
+	tv.Update(press("K"))
+	if got := entryIDs(tv); got != "1,2,4,3" {
+		t.Errorf("an item below the focus moves: %s", got)
+	}
+}
+
 func TestBranchKeyInListAndTree(t *testing.T) {
 	var got []int
 	act := &Actions{Branch: func(_ context.Context, w domain.WorkItem) (string, error) {

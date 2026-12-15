@@ -141,6 +141,35 @@ func TestListHierarchyBackfillsParents(t *testing.T) {
 	}
 }
 
+func TestDescendants(t *testing.T) {
+	c, reqs := server(t, func(r *http.Request, _ string) (int, any) {
+		if strings.HasSuffix(r.URL.Path, "/wiql") {
+			return 200, map[string]any{"workItemRelations": []any{
+				map[string]any{"rel": nil, "source": nil, "target": map[string]int{"id": 1}},
+				map[string]any{"rel": "System.LinkTypes.Hierarchy-Forward", "source": map[string]int{"id": 1}, "target": map[string]int{"id": 2}},
+				map[string]any{"rel": "System.LinkTypes.Hierarchy-Forward", "source": map[string]int{"id": 2}, "target": map[string]int{"id": 3}},
+			}}
+		}
+		return 200, map[string]any{"value": []any{
+			map[string]any{"id": 2, "fields": map[string]any{"System.Parent": 1}},
+			map[string]any{"id": 3, "fields": map[string]any{"System.Parent": 2}},
+		}}
+	})
+	items, err := c.Descendants(context.Background(), "P", 1, "Microsoft.VSTS.Common.StackRank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].ID != 2 || items[1].ParentID != 2 {
+		t.Fatalf("items %+v", items)
+	}
+	if !strings.Contains((*reqs)[0].Body, "[Source].[System.Id] = 1 AND") || !strings.Contains((*reqs)[0].Body, "MODE (Recursive)") {
+		t.Errorf("query %s", (*reqs)[0].Body)
+	}
+	if q := (*reqs)[1].Query; !strings.Contains(q, "ids=2%2C3") && !strings.Contains(q, "ids=2,3") || !strings.Contains(q, "StackRank") {
+		t.Errorf("batch %s", q)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	c, _ := server(t, func(*http.Request, string) (int, any) {
 		return 401, map[string]string{"message": "Authorization: Basic abc123 rejected"}

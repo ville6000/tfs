@@ -157,7 +157,7 @@ tfs wi list                                  # open items in the default project
 tfs wi list -t bug -s active -a @me          # filters; slugs work: -t user-story -s in-progress
 tfs wi list --tag backend --resolved         # --all / --open / --resolved shorthands
 tfs wi tree                                  # whole project hierarchy
-tfs wi tree 1234                             # an item and its ancestors
+tfs wi tree 1234                             # an item, its ancestors and everything below it
 tfs wi tree -T task -S removed               # deny-lists: --no-type / --no-state
 tfs wi tree --board "Team A"                 # only items on a team's board (--team works too)
 tfs wi progress                              # epics and features with how many children are done
@@ -193,14 +193,14 @@ The project tree lists siblings in backlog order, like the web backlog. Press `K
 the server, so it shows on the web backlog too. Reordering uses the backlog of the team given
 with `--team`, the configured `team`, or else the project's default team, and needs Azure
 DevOps Server 2020 or later. Items hidden by filters (closed items, by default) are skipped
-when moving.
+when moving. In `wi tree <id>`, only the items below that item can be moved.
 
 `wi list` and `wi tree` take `--team <name>` (alias `--board`) to show only the items on that
 team's board, i.e. under the team's area paths. Parents from other areas stay in the tree,
 dimmed. Set `team` in the config to make that the default, and pass `--team=` to see the
 whole project again.
 
-By default lists and the project tree hide `Closed` and `Removed` items; the tree also hides
+By default lists and trees hide `Closed` and `Removed` items (`--all` shows them); trees also hide
 Test Cases, Plans and Suites unless you ask for them with `--type`.
 
 `wi progress` shows the project's epics and features as a tree, each with a bar and a count of

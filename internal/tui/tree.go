@@ -202,6 +202,9 @@ func (t *TreeView) move(w domain.WorkItem, delta int) tea.Cmd {
 	if !t.tree.Ordered {
 		return Status("reordering needs the project tree in backlog order (run `tfs wi tree` without an id)")
 	}
+	if t.tree.Focus != 0 && !t.tree.Below(t.tree.Focus, w.ID) {
+		return Status(fmt.Sprintf("only items under #%d can be reordered here", t.tree.Focus))
+	}
 	nodes, orphans, ok := t.tree.Siblings(w.ID)
 	if !ok {
 		return nil

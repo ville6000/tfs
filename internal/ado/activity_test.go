@@ -21,7 +21,12 @@ func TestWorkItemUpdateChanges(t *testing.T) {
 		{`{"rev":4,"fields":{"System.AssignedTo":{"oldValue":"Bob Jones <CORP\\bob>"}}}`, "unassigned"},
 		{`{"rev":5,"fields":{"System.History":{"newValue":"<div>LGTM</div>"}}}`, "commented"},
 		{`{"rev":6,"fields":{"System.Title":{"oldValue":"a","newValue":"b"}}}`, "edited"},
-		{`{"rev":7,"relations":{"added":[{}]}}`, "edited"},
+		{`{"rev":7,"fields":{"System.RelatedLinkCount":{"newValue":1}},"relations":{"added":[{"rel":"System.LinkTypes.Related"}]}}`, "edited"},
+		// Links a pull request, build or deployment added, and the fields that come with them.
+		{`{"rev":8,"fields":{"System.Rev":{"newValue":8},"System.ChangedDate":{"newValue":"2026-12-14T09:00:00Z"},` +
+			`"System.Watermark":{"newValue":9},"System.ExternalLinkCount":{"newValue":2}},` +
+			`"relations":{"added":[{"rel":"ArtifactLink"}],"removed":[{"rel":"ArtifactLink"}]}}`, ""},
+		{`{"rev":9,"fields":{"Microsoft.VSTS.Build.IntegrationBuild":{"newValue":"20261214.3"}}}`, ""},
 	}
 	for _, c := range cases {
 		var u workItemUpdate

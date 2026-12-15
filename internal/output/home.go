@@ -77,24 +77,31 @@ func Home(w io.Writer, h domain.Home, now time.Time, width int) {
 	section(ui.HomeBuilds, len(h.Builds), "builds", func() { Builds(w, h.Builds, now, width) })
 }
 
-// Activity prints what the user did, work items first and builds last, then the sections that
-// could not be loaded and what may be missing.
+// Activity prints what the user did in a section per kind: work items, pull requests, builds,
+// each with its count or why it could not be loaded, then what may be missing.
 func Activity(w io.Writer, a domain.Activity, width int) {
-	entries := ui.ActivityEntries(a)
-	if len(entries) == 0 {
-		lipgloss.Fprintln(w, ui.Muted.Render("No activity found."))
-	} else {
-		rows := make([][]Cell, len(entries))
-		for i, e := range entries {
+	for i, s := range ui.ActivitySections(a) {
+		if i > 0 {
+			lipgloss.Fprintln(w)
+		}
+		switch {
+		case s.Err != "":
+			lipgloss.Fprintln(w, ui.Bold.Render(s.Title))
+			lipgloss.Fprintln(w, "  "+ui.Danger.Render("error: "+s.Err))
+			continue
+		case len(s.Entries) == 0:
+			lipgloss.Fprintln(w, ui.Bold.Render(s.Title)+": "+ui.Muted.Render(s.None))
+			continue
+		}
+		lipgloss.Fprintln(w, ui.Bold.Render(fmt.Sprintf("%s (%d)", s.Title, len(s.Entries))))
+		rows := make([][]Cell, len(s.Entries))
+		for i, e := range s.Entries {
 			rows[i] = make([]Cell, len(e.Cells))
 			for j, text := range e.Cells {
 				rows[i][j] = Cell{Text: text, Style: e.Styles[j]}
 			}
 		}
-		Table(w, ui.ActivityColumns, rows, width)
-	}
-	for _, f := range a.Failures() {
-		lipgloss.Fprintln(w, ui.Danger.Render("error: "+f))
+		Table(w, s.Columns, rows, width)
 	}
 	for _, n := range a.Notes {
 		lipgloss.Fprintln(w, ui.Warn.Render("note: "+n))

@@ -29,7 +29,8 @@ func (a *App) activityCmd() *cobra.Command {
 		Long: `What you did in the project on a day (today by default), or from --since through --until:
 
   Work items     the items you changed and what you did to each: created, a state change
-                 such as Active → Resolved, assigned, commented, or edited
+                 such as Active → Resolved, assigned, commented, or edited. Links tools add
+                 for you, to a commit, pull request, build or deployment, do not count
   Pull requests  your pull requests that were created, completed or abandoned
   Builds         the builds you queued
 

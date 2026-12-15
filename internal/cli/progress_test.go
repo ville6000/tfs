@@ -187,3 +187,48 @@ func TestWorkItemTreeTopNote(t *testing.T) {
 		t.Errorf("progress json: %v\n%s", err, out)
 	}
 }
+
+// The tree around an item reads the backlog order of the team asked for, whose backlog it
+// also reorders.
+func TestWorkItemTreeOfItemUsesTeamBacklog(t *testing.T) {
+	var mu sync.Mutex
+	var backlogs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+		p := r.URL.Path
+		switch {
+		case strings.HasSuffix(p, "/_apis/wit/workitems/1"):
+			reply(map[string]any{"id": 1, "fields": map[string]any{"System.TeamProject": "P", "System.WorkItemType": "Epic", "System.State": "Active"}})
+		case strings.HasSuffix(p, "/backlogconfiguration"):
+			mu.Lock()
+			backlogs = append(backlogs, p)
+			mu.Unlock()
+			reply(map[string]any{"backlogFields": map[string]any{"typeFields": map[string]string{"Order": "Microsoft.VSTS.Common.StackRank"}}})
+		case strings.HasSuffix(p, "/wiql"):
+			reply(map[string]any{"workItemRelations": []any{map[string]any{"target": map[string]int{"id": 1}}}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			reply(map[string]string{"message": "unexpected " + p})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("TFS_PAT", "x")
+	t.Setenv("TFS_ALLOW_INSECURE", "1")
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, err := runCLIWith(t, nil, "wi", "tree", "1", "--team", "Team A", "--no-tui"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(backlogs) != 1 || backlogs[0] != "/Col/P/Team A/_apis/work/backlogconfiguration" {
+		t.Errorf("backlog configuration read from %v", backlogs)
+	}
+}

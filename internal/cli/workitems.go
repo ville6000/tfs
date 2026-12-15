@@ -213,6 +213,14 @@ Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 			title := ""
 			if id > 0 {
 				title = fmt.Sprintf("tree #%d", id)
+				team, err := f.scopeTeam(cmd, a)
+				if err != nil {
+					return err
+				}
+				if team != "" {
+					// Read the order from, and reorder on, the backlog of the team asked for.
+					actions.Team = func(context.Context, string) (string, error) { return team, nil }
+				}
 				var orderField *string
 				load = func(ctx context.Context) (domain.Tree, error) {
 					chain, err := client.AncestorChain(ctx, id)
@@ -221,7 +229,7 @@ Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 					}
 					project := chain[0].Project
 					if orderField == nil {
-						f, _ := client.BacklogOrderField(ctx, project, "")
+						f, _ := client.BacklogOrderField(ctx, project, team)
 						orderField = &f
 					}
 					descendants, err := client.Descendants(ctx, project, id, *orderField)

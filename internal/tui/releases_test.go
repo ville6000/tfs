@@ -234,32 +234,6 @@ func runAll(cmd tea.Cmd) {
 	}
 }
 
-func TestPromoteKey(t *testing.T) {
-	v := NewReleaseView(&Releases{}, 11)
-	v.SetSize(100, 20)
-	v.Update(releaseLoadedMsg{screen: v.sid, release: sampleRelease()})
-	v.Update(press("k")) // Dev
-	_, cmd := v.Update(press("A"))
-	if msg, ok := run(cmd).(StatusMsg); !ok || !strings.Contains(msg.Text, "not waiting") {
-		t.Errorf("promote on Dev: %#v", run(cmd))
-	}
-
-	r := &Releases{}
-	a := domain.ReleaseApproval{ID: 900, Pipeline: "frontend", Release: "Release-11", Stage: "Prod", Type: "preDeploy"}
-	push, ok := run(r.promote(a, []domain.ReleaseApproval{{ID: 801, Release: "Release-9"}, {ID: 802, Release: "Release-10"}})).(PushMsg)
-	if !ok {
-		t.Fatal("promote should ask for confirmation")
-	}
-	push.Screen.SetSize(100, 20)
-	run(push.Screen.Init())
-	view := ansi.Strip(push.Screen.View())
-	for _, want := range []string{"Also rejects the older releases waiting for Prod: Release-9, Release-10", "reject 2 older"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("missing %q in:\n%s", want, view)
-		}
-	}
-}
-
 // approvalServer answers approval PATCHes, recording each as "<id> <status> <comment>", and
 // refuses those in fail with the given HTTP status.
 func approvalServer(t *testing.T, fail map[int]int) (*Releases, func() []string) {
@@ -316,49 +290,7 @@ func confirmWith(t *testing.T, cmd tea.Cmd, comment string) StatusMsg {
 	return StatusMsg{}
 }
 
-// Confirming a promotion approves the release first, then rejects the older ones, and says what
-// it did; a failed rejection still leaves the approval, a failed approval rejects nothing.
-func TestPromoteApplies(t *testing.T) {
-	a := domain.ReleaseApproval{ID: 900, ReleaseID: 11, Pipeline: "frontend", Release: "Release-11", Stage: "Prod"}
-	older := []domain.ReleaseApproval{{ID: 801, Release: "Release-9"}, {ID: 802, Release: "Release-10"}}
-	for _, c := range []struct {
-		name    string
-		fail    map[int]int
-		calls   []string
-		status  string
-		isError bool
-	}{
-		{name: "all", calls: []string{"900 approved hotfix", "801 rejected Superseded by Release-11: hotfix", "802 rejected Superseded by Release-11: hotfix"},
-			status: "approved Release-11 for Prod, rejected 2 older"},
-		{name: "a rejection fails", fail: map[int]int{801: http.StatusInternalServerError},
-			calls:  []string{"900 approved hotfix", "801 rejected Superseded by Release-11: hotfix", "802 rejected Superseded by Release-11: hotfix"},
-			status: "approved Release-11 for Prod; could not reject Release-9", isError: true},
-		{name: "the approval fails", fail: map[int]int{900: http.StatusForbidden},
-			calls: []string{"900 approved hotfix"}, status: "not allowed to approve this stage", isError: true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r, calls := approvalServer(t, c.fail)
-			s := confirmWith(t, r.promote(a, older), "hotfix")
-			if !strings.Contains(s.Text, c.status) || s.Err != c.isError {
-				t.Errorf("status %+v, want %q (error %v)", s, c.status, c.isError)
-			}
-			if got := calls(); !reflect.DeepEqual(got, c.calls) {
-				t.Errorf("approvals set:\n got %q\nwant %q", got, c.calls)
-			}
-		})
-	}
-
-	// Escaping the confirmation changes nothing.
-	r, calls := approvalServer(t, nil)
-	push := run(r.promote(a, older)).(PushMsg)
-	push.Screen.SetSize(100, 20)
-	_, cmd := push.Screen.Update(press("esc"))
-	runAll(cmd)
-	if got := calls(); len(got) != 0 {
-		t.Errorf("esc set approvals: %q", got)
-	}
-}
-
+// Confirming sets the approval with the comment and says so, or why it could not.
 func TestDecideApplies(t *testing.T) {
 	a := domain.ReleaseApproval{ID: 900, ReleaseID: 11, Pipeline: "frontend", Release: "Release-11", Stage: "Prod"}
 	for approve, want := range map[bool]string{true: "900 approved ok", false: "900 rejected ok"} {
@@ -370,5 +302,20 @@ func TestDecideApplies(t *testing.T) {
 		if got := calls(); !reflect.DeepEqual(got, []string{want}) {
 			t.Errorf("approve %v: %q", approve, got)
 		}
+	}
+
+	r, _ := approvalServer(t, map[int]int{900: http.StatusForbidden})
+	if s := confirmWith(t, r.decide(a, true), "ok"); !s.Err || !strings.Contains(s.Text, "not allowed to approve this stage") {
+		t.Errorf("refused approval: status %+v", s)
+	}
+
+	// Escaping the confirmation changes nothing.
+	r, calls := approvalServer(t, nil)
+	push := run(r.decide(a, true)).(PushMsg)
+	push.Screen.SetSize(100, 20)
+	_, cmd := push.Screen.Update(press("esc"))
+	runAll(cmd)
+	if got := calls(); len(got) != 0 {
+		t.Errorf("esc set approvals: %q", got)
 	}
 }

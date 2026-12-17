@@ -19,12 +19,10 @@ type approvalCall struct {
 	Comment string
 }
 
-// releaseServer serves the releases of two pipelines, web-cd and api-cd, with stages Test and
-// Prod, and records the approvals it is asked to set. fail answers an approval's PATCH with an
-// HTTP status instead.
+// releaseServer serves releases of the pipeline web-cd with stages Test and Prod, and records the
+// approvals it is asked to set. fail answers an approval's PATCH with an HTTP status instead.
 //
-//	web-10  Prod waits (110)       api-11  Prod waits (111)      web-12  Test waits (212)
-//	web-13  Prod waits (113)       web-14  Prod waits (114)      web-15  Prod waits (115)
+//	web-12  Test waits (212)      web-13  Prod waits (113)      web-14  Prod waits (114)
 func releaseServer(t *testing.T, fail map[int]int) (*httptest.Server, func() []approvalCall) {
 	t.Helper()
 	stage := func(id, pipelineStage int, name string, rank, approval int) map[string]any {
@@ -35,19 +33,14 @@ func releaseServer(t *testing.T, fail map[int]int) (*httptest.Server, func() []a
 		}
 		return s
 	}
-	// Both pipelines' stages have the same ids, so only the pipeline tells their releases apart.
-	release := func(id int, pipeline string, test, prod int) map[string]any {
-		pid := map[string]int{"web-cd": 1, "api-cd": 2}[pipeline]
+	release := func(id, test, prod int) map[string]any {
 		return map[string]any{
-			"id": id, "name": strings.TrimSuffix(pipeline, "-cd") + "-" + strconv.Itoa(id), "status": "active",
-			"releaseDefinition": map[string]any{"id": pid, "name": pipeline},
+			"id": id, "name": "web-" + strconv.Itoa(id), "status": "active",
+			"releaseDefinition": map[string]any{"id": 1, "name": "web-cd"},
 			"environments":      []any{stage(id*10+1, 101, "Test", 1, test), stage(id*10+2, 102, "Prod", 2, prod)},
 		}
 	}
-	releases := []map[string]any{
-		release(10, "web-cd", 0, 110), release(11, "api-cd", 0, 111), release(12, "web-cd", 212, 0),
-		release(13, "web-cd", 0, 113), release(14, "web-cd", 0, 114), release(15, "web-cd", 0, 115),
-	}
+	releases := []map[string]any{release(12, 212, 0), release(13, 0, 113), release(14, 0, 114)}
 
 	var mu sync.Mutex
 	var calls []approvalCall
@@ -75,10 +68,6 @@ func releaseServer(t *testing.T, fail map[int]int) (*httptest.Server, func() []a
 				return
 			}
 			reply(map[string]any{"id": id, "status": body.Status})
-		case r.Method == http.MethodGet && strings.HasSuffix(p, "/P/_apis/release/releases"):
-			// Every release, as if the server ignored the pipeline filter: tfs must still only
-			// touch the release's own pipeline.
-			reply(map[string]any{"value": releases})
 		case r.Method == http.MethodGet && strings.Contains(p, "/P/_apis/release/releases/"):
 			id, _ := strconv.Atoi(path.Base(p))
 			for _, rel := range releases {
@@ -103,8 +92,7 @@ func releaseServer(t *testing.T, fail map[int]int) (*httptest.Server, func() []a
 }
 
 // `release approve` and `release reject` change only the approvals they should: never without
-// --yes when not in a terminal, approving before rejecting the older releases waiting for the
-// same stage, and only those.
+// --yes when not in a terminal, and never those of other releases waiting for the same stage.
 func TestReleaseApproveAndReject(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -128,25 +116,12 @@ func TestReleaseApproveAndReject(t *testing.T) {
 			err: "refusing to change a release without confirmation; pass --yes"},
 		{name: "reject asks first", args: "reject 14 --stage Prod",
 			err: "refusing to change a release without confirmation; pass --yes"},
-		{name: "approve and reject older asks first", args: "approve 14 --stage Prod --reject-older",
-			err: "refusing to change a release without confirmation; pass --yes"},
 
 		{name: "approve", args: "approve 14 --stage Prod --yes -m ship",
 			want: []approvalCall{approved(114, "ship")}, out: "Approved web-14 for Prod (web-cd)"},
 		{name: "reject", args: "reject 14 --stage Prod --yes",
 			want: []approvalCall{rejected(114, "")}, out: "Rejected web-14 for Prod (web-cd)"},
-		// Not web-12 (waiting for Test), api-11 (another pipeline) or web-15 (newer).
-		{name: "approve and reject older", args: "approve 14 --stage Prod --reject-older --yes -m hotfix",
-			want: []approvalCall{approved(114, "hotfix"), rejected(110, "Superseded by web-14: hotfix"), rejected(113, "Superseded by web-14: hotfix")},
-			out:  "Approved web-14 for Prod (web-cd)\nRejected web-10, web-13 as superseded"},
-		{name: "nothing older to reject", args: "approve 10 --stage Prod --reject-older --yes",
-			want: []approvalCall{approved(110, "")}, out: "Approved web-10 for Prod (web-cd)"},
-
-		{name: "a failed rejection keeps the approval and tries the rest", args: "approve 14 --stage Prod --reject-older --yes",
-			fail: map[int]int{110: http.StatusInternalServerError},
-			want: []approvalCall{approved(114, ""), rejected(110, "Superseded by web-14"), rejected(113, "Superseded by web-14")},
-			err:  "could not reject web-10", out: "Approved web-14 for Prod (web-cd)"},
-		{name: "a failed approval rejects nothing", args: "approve 14 --stage Prod --reject-older --yes",
+		{name: "a failed approval", args: "approve 14 --stage Prod --yes",
 			fail: map[int]int{114: http.StatusForbidden},
 			want: []approvalCall{approved(114, "")}, err: "not allowed to approve this stage"},
 

@@ -324,9 +324,11 @@ func Origin(raw string) (string, error) {
 }
 
 // Connection validates and returns the server connection settings. The token comes from
-// TFS_PAT, or else from the token stored for the collection's origin.
+// TFS_PAT, or else from the token stored for the collection's origin. TFS_PAT is refused when a
+// project config picks a server other than the global collectionUrl's.
 func (c *Config) Connection() (Connection, error) {
-	raw := c.String("collectionUrl")
+	collection, _ := c.Get("collectionUrl")
+	raw := collection.Value
 	if raw == "" {
 		return Connection{}, fmt.Errorf("no collection URL configured; run `tfs config wizard` or `tfs config set collectionUrl <url>`")
 	}
@@ -345,6 +347,14 @@ func (c *Config) Connection() (Connection, error) {
 		return Connection{}, fmt.Errorf("unsupported collection URL scheme %q; only https is supported", u.Scheme)
 	}
 	pat := strings.TrimSpace(c.getenv(EnvPAT))
+	if pat != "" && collection.Source == c.ProjectPath {
+		// Unlike a stored token, TFS_PAT is not bound to a server, and anyone can put a project
+		// config in a repository you clone.
+		if global, err := Origin(c.Global.CollectionURL); err != nil || global != origin {
+			return Connection{}, fmt.Errorf("refusing to send %s to %s: that server comes from this repository's %s, not from you; "+
+				"if you trust it, set %s=<url>, or run `tfs config set collectionUrl <url> --global`", EnvPAT, origin, c.ProjectPath, EnvCollection)
+		}
+	}
 	if pat == "" && c.Token != nil {
 		stored, err := c.Token(origin)
 		switch {

@@ -193,7 +193,7 @@ func (g Git) AddWorktree(ctx context.Context, path, remote, branch string) (Bran
 	if err != nil {
 		return BranchCurrent, err
 	}
-	if _, err := g.run(ctx, "worktree", "add", path, branch); err != nil {
+	if err := g.AddWorktreeLocalBranch(ctx, path, branch); err != nil {
 		return BranchCurrent, err
 	}
 	if update != BranchFastForwarded {
@@ -235,6 +235,12 @@ func (g Git) isAncestor(ctx context.Context, a, b string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// AddWorktreeLocalBranch adds a worktree at path for an existing local branch, left as it is.
+func (g Git) AddWorktreeLocalBranch(ctx context.Context, path, branch string) error {
+	_, err := g.run(ctx, "worktree", "add", path, branch)
+	return err
 }
 
 // AddWorktreeNewBranch adds a worktree at path with a new branch from base, or from HEAD when

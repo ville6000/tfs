@@ -15,9 +15,10 @@ import (
 
 // Actions are the side effects screens can trigger.
 type Actions struct {
-	Client   *ado.Client
-	Open     func(url string) error
-	Worktree func(ctx context.Context, w domain.WorkItem) (branch, path string, err error)
+	Client *ado.Client
+	Open   func(url string) error
+	// Worktree creates a worktree for the work item's branch and describes what it did.
+	Worktree func(ctx context.Context, w domain.WorkItem) (string, error)
 	// Branch creates (or switches to) the work item's branch and describes what it did.
 	Branch     func(ctx context.Context, w domain.WorkItem) (string, error)
 	CheckoutPR func(ctx context.Context, pr domain.PullRequest, worktree bool) (string, error)
@@ -108,11 +109,11 @@ func (a *Actions) worktree(w domain.WorkItem) tea.Cmd {
 	return Busy("creating worktree", func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 		defer cancel()
-		branch, path, err := a.Worktree(ctx, w)
+		msg, err := a.Worktree(ctx, w)
 		if err != nil {
 			return StatusMsg{Text: err.Error(), Err: true}
 		}
-		return StatusMsg{Text: fmt.Sprintf("created worktree %s on branch %s", path, branch)}
+		return StatusMsg{Text: msg}
 	})
 }
 

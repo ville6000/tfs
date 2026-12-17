@@ -902,7 +902,8 @@ func (a *App) wiWorktreeCmd() *cobra.Command {
 The branch name comes from the branchTemplate config (default feature/{id}-{slug}) and the
 worktree is created next to the repository as ../<id>-<slug> unless --path is given. The
 branch starts from the remote's default branch, fetched first so it is up to date, unless
---base is given.`,
+--base is given.
+If the branch already exists, the worktree gets it as it is.`,
 		Example: `  tfs wi worktree 1234
   tfs wi worktree 1234 --base origin/develop
   tfs wi worktree          # pick a work item`,
@@ -921,11 +922,11 @@ branch starts from the remote's default branch, fetched first so it is up to dat
 			if err != nil {
 				return err
 			}
-			branch, wt, err := a.workItemWorktree(ctx, git.Git{}, w, path, base)
+			msg, err := a.workItemWorktree(ctx, git.Git{}, w, path, base)
 			if err != nil {
 				return err
 			}
-			a.printf("Created worktree %s on new branch %s\n", wt, branch)
+			a.printf("%s\n", msg)
 			return nil
 		},
 	}
@@ -934,30 +935,40 @@ branch starts from the remote's default branch, fetched first so it is up to dat
 	return cmd
 }
 
-// workItemWorktree creates a worktree with g for the work item's new branch, from base or else
-// from the latest default branch of the remote.
-func (a *App) workItemWorktree(ctx context.Context, g git.Git, w domain.WorkItem, path, base string) (branch, wt string, err error) {
+// workItemWorktree creates a worktree with g for the work item's branch and describes what it did.
+// A branch that does not exist yet starts from base, or else from the latest default branch of the
+// remote.
+func (a *App) workItemWorktree(ctx context.Context, g git.Git, w domain.WorkItem, path, base string) (string, error) {
 	cfg, err := a.config()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	slug := domain.TitleSlug(w.Title)
 	if slug == "" {
-		return "", "", fmt.Errorf("work item #%d has no usable title to derive a branch name from", w.ID)
+		return "", fmt.Errorf("work item #%d has no usable title to derive a branch name from", w.ID)
 	}
-	branch = domain.BranchName(cfg.String("branchTemplate"), w)
+	branch := domain.BranchName(cfg.String("branchTemplate"), w)
 	if path == "" {
 		if path, err = g.SiblingPath(ctx, fmt.Sprintf("%d-%s", w.ID, slug)); err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
+	if g.LocalBranchExists(ctx, branch) {
+		if err := g.AddWorktreeLocalBranch(ctx, path, branch); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Created worktree %s on existing branch %s", path, branch), nil
+	}
 	if base == "" {
 		if base, err = latestDefaultBranch(ctx, g, cfg.String("remote")); err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
-	return branch, path, g.AddWorktreeNewBranch(ctx, path, branch, base)
+	if err := g.AddWorktreeNewBranch(ctx, path, branch, base); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Created worktree %s on new branch %s", path, branch), nil
 }

@@ -408,11 +408,8 @@ func TestGitActionsHaveDeadline(t *testing.T) {
 		deadlines = append(deadlines, ok)
 	}
 	act := &Actions{
-		Worktree: func(ctx context.Context, _ domain.WorkItem) (string, string, error) {
-			note(ctx)
-			return "feature/1-x", "/tmp/x", nil
-		},
-		Branch: func(ctx context.Context, _ domain.WorkItem) (string, error) { note(ctx); return "ok", nil },
+		Worktree: func(ctx context.Context, _ domain.WorkItem) (string, error) { note(ctx); return "ok", nil },
+		Branch:   func(ctx context.Context, _ domain.WorkItem) (string, error) { note(ctx); return "ok", nil },
 		CheckoutPR: func(ctx context.Context, _ domain.PullRequest, _ bool) (string, error) {
 			note(ctx)
 			return "ok", nil

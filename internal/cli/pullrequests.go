@@ -209,6 +209,16 @@ func (a *App) checkoutPullRequest(ctx context.Context, g git.Git, pr domain.Pull
 		return "", fmt.Errorf("pull request !%d has no source branch", pr.ID)
 	}
 	remote := cfg.String("remote")
+	remoteURL, err := g.RemoteURL(ctx, remote)
+	if err != nil {
+		return "", err
+	}
+	// Another repository can have a branch of the same name, with other code. A remote that does
+	// not name a repository on the server, such as a mirror, cannot be compared.
+	if ref, err := domain.ParseRemote(remoteURL); err == nil && !ref.Is(pr.Project, pr.Repository) {
+		return "", fmt.Errorf("pull request !%d is in the repository %s/%s, but %s is %s/%s; run this in a clone of %s",
+			pr.ID, pr.Project, pr.Repository, remote, ref.Project, ref.Repository, pr.Repository)
+	}
 	if err := g.Fetch(ctx, remote, branch); err != nil {
 		return "", err
 	}

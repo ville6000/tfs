@@ -193,6 +193,30 @@ func TestComputeApproval(t *testing.T) {
 	}
 }
 
+func TestRepositoryRefIs(t *testing.T) {
+	for _, c := range []struct {
+		remote, project, repo string
+		want                  bool
+	}{
+		{"https://h/Col/Proj/_git/web", "Proj", "web", true},
+		{"https://h/Col/proj/_git/Web", "Proj", "web", true},
+		{"https://h/Col/My%20Proj/_git/My%20Repo", "My Proj", "My Repo", true},
+		{"https://h/Col/Proj/_git/web", "Proj", "api", false},
+		{"https://h/Col/Proj/_git/web", "Other", "web", false},
+		// The project is left out of the URL of a repository named like it.
+		{"https://h/Col/_git/Portal", "Portal", "Portal", true},
+		{"https://h/Col/_git/Portal", "Portal", "api", false},
+	} {
+		ref, err := ParseRemote(c.remote)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ref.Is(c.project, c.repo); got != c.want {
+			t.Errorf("%s is %s/%s: %v, want %v", c.remote, c.project, c.repo, got, c.want)
+		}
+	}
+}
+
 func TestParseRemote(t *testing.T) {
 	cases := map[string]RepositoryRef{
 		"https://ado.example.com/DefaultCollection/My%20Proj/_git/Repo":     {"My Proj", "Repo"},

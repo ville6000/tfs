@@ -134,16 +134,14 @@ func (a *Actions) branchMsg(w domain.WorkItem) tea.Msg {
 }
 
 func (a *Actions) comment(id int) tea.Cmd {
-	return Push(NewInput(fmt.Sprintf("Comment on #%d", id), func(text string) tea.Cmd {
-		return Busy("posting comment", func() tea.Msg {
-			if _, err := a.Client.AddComment(context.Background(), id, text); err != nil {
-				return StatusMsg{Text: err.Error(), Err: true}
-			}
-			return CmdMsg{tea.Batch(
-				func() tea.Msg { return commentAddedMsg{id} },
-				Status(fmt.Sprintf("comment added to #%d", id)),
-			)}
-		})
+	return Push(NewInput(fmt.Sprintf("Comment on #%d", id), "posting comment", func(text string) (tea.Cmd, error) {
+		if _, err := a.Client.AddComment(context.Background(), id, text); err != nil {
+			return nil, err
+		}
+		return tea.Batch(
+			func() tea.Msg { return commentAddedMsg{id} },
+			Status(fmt.Sprintf("comment added to #%d", id)),
+		), nil
 	}))
 }
 

@@ -151,6 +151,45 @@ func TestWorkItemWorktreeFromLatestDefault(t *testing.T) {
 	}
 }
 
+// `wi branch --from-current` starts the new branch from the checked-out branch, not the
+// remote's default branch.
+func TestWorkItemBranchFromCurrent(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 9, "fields": map[string]any{
+			"System.Title": "Fix login", "System.WorkItemType": "User Story", "System.TeamProject": "P"}})
+	}))
+	defer srv.Close()
+	gitTestEnv(t)
+
+	repo := filepath.Join(t.TempDir(), "repo")
+	gitRun(t, filepath.Dir(repo), "init", "-q", "-b", "main", repo)
+	gitRun(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	gitRun(t, repo, "switch", "-q", "-c", "topic")
+	gitRun(t, repo, "commit", "-q", "--allow-empty", "-m", "topic work")
+	t.Chdir(repo)
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := runCLI(t, "wi", "branch", "9", "--from-current", "--base", "main"); err == nil {
+		t.Error("--from-current with --base should be rejected")
+	}
+	out, err := runCLI(t, "wi", "branch", "9", "--from-current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Switched to new branch feature/9-fix-login (from topic)") {
+		t.Errorf("output: %s", out)
+	}
+	if s := gitRun(t, repo, "log", "-1", "--format=%s"); s != "topic work" {
+		t.Errorf("branch starts at %q, want the current branch's commit", s)
+	}
+}
+
 // The TUI's git actions never wait for a password: the TUI owns the terminal, so git must fail
 // instead of prompting on it.
 func TestTUIGitActionsDoNotPrompt(t *testing.T) {

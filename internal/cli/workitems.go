@@ -800,16 +800,19 @@ func (a *App) wiCommentCmd() *cobra.Command {
 
 func (a *App) wiBranchCmd() *cobra.Command {
 	var base string
+	var fromCurrent bool
 	cmd := &cobra.Command{
 		Use:   "branch [id]",
 		Short: "Create a git branch for a work item and switch to it",
 		Long: `Create a git branch named after the work item and switch to it.
 
 The branch name comes from the branchTemplate config (default feature/{id}-{slug}). It starts
-from the remote's default branch, fetched first so it is up to date, unless --base is given.
+from the remote's default branch, fetched first so it is up to date, unless --base is given or
+--from-current starts it from the current branch.
 If the branch already exists, tfs just switches to it.`,
 		Example: `  tfs wi branch 1234
   tfs wi branch 1234 --base origin/develop
+  tfs wi branch 1234 --from-current
   tfs wi branch          # pick a work item`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -817,6 +820,14 @@ If the branch already exists, tfs just switches to it.`,
 			client, err := a.api()
 			if err != nil {
 				return err
+			}
+			if fromCurrent {
+				if base, err = (git.Git{}).CurrentBranch(ctx); err != nil {
+					return err
+				}
+				if base == "HEAD" {
+					return fmt.Errorf("--from-current needs a checked-out branch, but HEAD is detached; pass --base instead")
+				}
 			}
 			id, err := a.pickWorkItem(ctx, args, "create a branch for")
 			if err != nil {
@@ -835,6 +846,8 @@ If the branch already exists, tfs just switches to it.`,
 		},
 	}
 	cmd.Flags().StringVar(&base, "base", "", "start point (default: the remote's default branch, e.g. origin/main)")
+	cmd.Flags().BoolVar(&fromCurrent, "from-current", false, "start from the current branch instead of the remote's default branch")
+	cmd.MarkFlagsMutuallyExclusive("base", "from-current")
 	return cmd
 }
 

@@ -77,6 +77,32 @@ func TestPullRequestCheckoutFastForwards(t *testing.T) {
 	}
 }
 
+// A pull request of another repository is refused, even when its branch name exists in this one.
+func TestPullRequestCheckoutOtherRepository(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	gitTestEnv(t)
+	repo := filepath.Join(t.TempDir(), "web")
+	gitRun(t, filepath.Dir(repo), "init", "-q", "-b", "main", repo)
+	gitRun(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	gitRun(t, repo, "branch", "develop")
+	gitRun(t, repo, "remote", "add", "origin", "https://ado.invalid/Col/P/_git/web")
+	t.Chdir(repo)
+
+	pr := domain.PullRequest{ID: 5, Project: "P", Repository: "api", SourceBranch: "develop"}
+	act := (&App{out: &bytes.Buffer{}, errOut: &bytes.Buffer{}}).actions()
+	for _, worktree := range []bool{false, true} {
+		_, err := act.CheckoutPR(context.Background(), pr, worktree)
+		if err == nil || !strings.Contains(err.Error(), "pull request !5 is in the repository P/api, but origin is P/web") {
+			t.Errorf("worktree %v: %v", worktree, err)
+		}
+	}
+	if b := gitRun(t, repo, "branch", "--show-current"); b != "main" {
+		t.Errorf("switched to %s", b)
+	}
+}
+
 // gitTestEnv points HOME at a temporary directory, which also keeps the user's git config out,
 // and sets the token, insecure-server and git identity variables the tests need.
 func gitTestEnv(t *testing.T) {

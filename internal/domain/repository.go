@@ -12,6 +12,13 @@ type RepositoryRef struct {
 	Repository string
 }
 
+// Is reports whether r is the repository named repo in project.
+func (r RepositoryRef) Is(project, repo string) bool {
+	// The URL of a repository named like its project can leave the project out
+	// (…/{collection}/_git/{repo}), which makes r.Project the collection.
+	return strings.EqualFold(r.Repository, repo) && (strings.EqualFold(r.Project, project) || strings.EqualFold(project, repo))
+}
+
 // ParseRemote parses an Azure DevOps Server remote URL of the form
 // https://host/collection/{project}/_git/{repo} or ssh://host:22/collection/{project}/_git/{repo}.
 func ParseRemote(remote string) (RepositoryRef, error) {

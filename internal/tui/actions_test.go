@@ -173,8 +173,74 @@ func comment(t *testing.T, cmd tea.Cmd, text string) StatusMsg {
 		in.Update(press(string(r)))
 	}
 	_, cmd = in.Update(press("ctrl+s"))
-	s, _ := outcome(cmd)
+	s, _ := outcome(submitted(t, in, cmd))
 	return s
+}
+
+// submitted runs the submission cmd of in and returns what in does with its outcome.
+func submitted(t *testing.T, in *Input, cmd tea.Cmd) tea.Cmd {
+	t.Helper()
+	for _, msg := range collect(cmd) {
+		if done, ok := msg.(inputSubmittedMsg); ok {
+			_, cmd = in.Update(done)
+			return cmd
+		}
+	}
+	t.Fatal("nothing was submitted")
+	return nil
+}
+
+// A comment the server refuses stays in the input, ready to send again; it closes once sent.
+func TestCommentKeptWhenPostFails(t *testing.T) {
+	fail, posts := true, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			posts++
+			if fail {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 5, "fields": map[string]string{"System.TeamProject": "P"}})
+	}))
+	defer srv.Close()
+	act := &Actions{Client: ado.New(srv.URL+"/Col", "7.0", "x")}
+	in := screenOf[*Input](t, act.comment(5))
+	for _, r := range "Needs a rollback plan" {
+		in.Update(press(string(r)))
+	}
+
+	_, sending := in.Update(press("ctrl+s"))
+	// Until the server answers, keys neither send it twice nor close the input.
+	for _, k := range []string{"ctrl+s", "esc", "x"} {
+		if _, cmd := in.Update(press(k)); cmd != nil {
+			t.Errorf("%s while sending did something", k)
+		}
+	}
+	popped := func(cmd tea.Cmd) (popped bool, status StatusMsg) {
+		for _, msg := range collect(cmd) {
+			switch msg := msg.(type) {
+			case PopMsg:
+				popped = true
+			case StatusMsg:
+				status = msg
+			}
+		}
+		return popped, status
+	}
+	if closed, s := popped(submitted(t, in, sending)); closed || !s.Err || !strings.Contains(s.Text, "503") {
+		t.Errorf("failed post: closed %v, status %+v", closed, s)
+	}
+	if got := in.area.Value(); got != "Needs a rollback plan" || posts != 1 {
+		t.Errorf("text %q after %d posts", got, posts)
+	}
+
+	fail = false
+	_, sending = in.Update(press("ctrl+s"))
+	if closed, s := popped(submitted(t, in, sending)); !closed || s.Err || s.Text != "comment added to #5" {
+		t.Errorf("second try: closed %v, status %+v", closed, s)
+	}
 }
 
 func checkCalls(t *testing.T, calls func() []string, want ...string) {

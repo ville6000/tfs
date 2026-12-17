@@ -68,6 +68,7 @@ func TestPullRequestCreateSubmit(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home) // also keeps the user's git config out
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("TFS_PAT", "x")
 	t.Setenv("TFS_ALLOW_INSECURE", "1")
@@ -89,7 +90,7 @@ func TestPullRequestCreateSubmit(t *testing.T) {
 	gitRun(t, clone, "commit", "-q", "--allow-empty", "-m", "Add reset")
 	gitRun(t, clone, "commit", "-q", "--allow-empty", "-m", "Fix reset")
 	t.Chdir(clone)
-	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col", "--global"); err != nil {
 		t.Fatal(err)
 	}
 

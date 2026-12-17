@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/ville6000/tfs/internal/keychain"
@@ -182,6 +183,40 @@ func TestConnectionSecurity(t *testing.T) {
 	}
 	if _, err := c.Set("defaultProject", "x", ScopeProject); err == nil {
 		t.Error("project scope outside repo must fail")
+	}
+}
+
+// A cloned repository's config must not choose which server gets TFS_PAT.
+func TestConnectionPATAndProjectServer(t *testing.T) {
+	for _, tc := range []struct {
+		name, global, project, env string
+		ok                         bool
+	}{
+		{name: "no global server", project: "https://repo.example.com/Col"},
+		{name: "another server", global: "https://ado.example.com/Col", project: "https://repo.example.com/Col"},
+		{name: "another port", global: "https://ado.example.com/Col", project: "https://ado.example.com:8443/Col"},
+		{name: "the global server", global: "https://ado.example.com/Col", project: "https://ADO.example.com:443/Other", ok: true},
+		{name: "only a global server", global: "https://ado.example.com/Col", ok: true},
+		{name: "the user's environment", project: "https://repo.example.com/Col", env: "https://repo.example.com/Col", ok: true},
+	} {
+		home, repo, sub := setup(t)
+		if err := WriteJSON(filepath.Join(home, ".config", "tfs", "config.json"), File{CollectionURL: tc.global}); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteJSON(filepath.Join(repo, ".tfs.json"), File{CollectionURL: tc.project}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadFrom(sub, home, envMap(map[string]string{EnvPAT: "p", EnvCollection: tc.env}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := c.Connection()
+		if tc.ok && (err != nil || conn.PAT != "p") {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if !tc.ok && (err == nil || conn.PAT != "" || !strings.Contains(err.Error(), "refusing to send TFS_PAT")) {
+			t.Errorf("%s: conn %+v, err %v", tc.name, conn, err)
+		}
 	}
 }
 

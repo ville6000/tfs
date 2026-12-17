@@ -98,8 +98,12 @@ The Homebrew cask signs `tfs` with the hardened runtime, which stops other progr
 injecting code into it or attaching a debugger to read the token.
 
 Elsewhere, or in CI, set the **`TFS_PAT`** environment variable; it takes precedence over the
-Keychain. The token is never written to the config files. Create a token with **Custom
-defined** scopes and grant only what you use:
+Keychain. `TFS_PAT` is not bound to a server, so `tfs` refuses to send it to one that only the
+repository's project config names: set that server in your global config (`tfs config set
+collectionUrl <url> --global`) or in `TFS_COLLECTION_URL`.
+
+The token is never written to the config files. Create a token with **Custom defined** scopes
+and grant only what you use:
 
 | Scope                      | Needed for                                                |
 |----------------------------|-----------------------------------------------------------|

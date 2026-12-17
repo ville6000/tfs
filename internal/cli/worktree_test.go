@@ -49,7 +49,7 @@ func TestPullRequestCheckoutFastForwards(t *testing.T) {
 		gitRun(t, origin, "commit", "-q", "--allow-empty", "-m", "review fix on "+b)
 	}
 	t.Chdir(clone)
-	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col", "--global"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -83,6 +83,7 @@ func gitTestEnv(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("TFS_PAT", "x")
 	t.Setenv("TFS_ALLOW_INSECURE", "1")
@@ -118,7 +119,7 @@ func TestWorkItemWorktreeFromLatestDefault(t *testing.T) {
 	gitRun(t, tmp, "clone", "-q", origin, clone)
 	gitRun(t, origin, "commit", "-q", "--allow-empty", "-m", "later") // not fetched by the clone yet
 	t.Chdir(clone)
-	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col", "--global"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -171,7 +172,7 @@ func TestWorkItemBranchFromCurrent(t *testing.T) {
 	gitRun(t, repo, "switch", "-q", "-c", "topic")
 	gitRun(t, repo, "commit", "-q", "--allow-empty", "-m", "topic work")
 	t.Chdir(repo)
-	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col"); err != nil {
+	if _, err := runCLI(t, "config", "set", "collectionUrl", srv.URL+"/Col", "--global"); err != nil {
 		t.Fatal(err)
 	}
 

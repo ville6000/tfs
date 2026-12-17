@@ -285,7 +285,7 @@ func (h *Home) Help() []key.Binding {
 	case domain.PullRequest:
 		keys = append(keys, keyAutoComplete, keyCheckout, keyPRWorktree)
 	case domain.ReleaseApproval:
-		keys = append(keys, keyApprove, keyReject, keyPromote)
+		keys = append(keys, keyApprove, keyReject)
 	case domain.WorkItem:
 		keys = append(keys, keyState, keyBranch, keyWorktree, keyComment)
 	}
@@ -352,8 +352,6 @@ func (h *Home) action(msg tea.KeyPressMsg) tea.Cmd {
 			return h.rel.decide(e, true)
 		case key.Matches(msg, keyReject):
 			return h.rel.decide(e, false)
-		case key.Matches(msg, keyPromote):
-			return h.rel.promoteApproval(e)
 		case key.Matches(msg, keyEnter):
 			return Push(NewReleaseView(h.rel, e.ReleaseID))
 		case key.Matches(msg, keyOpen):

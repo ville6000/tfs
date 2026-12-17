@@ -132,10 +132,16 @@ func TestPullRequestDetailComments(t *testing.T) {
 
 func TestPullRequestDetailFetch(t *testing.T) {
 	const guid = "ae5d2e8c-1a2b-4c3d-9e8f-0123456789ab"
-	threadsFail := false
+	threadsFail, prFail := false, false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/_apis/git/pullrequests/7") && prFail:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case strings.HasSuffix(r.URL.Path, "/_apis/git/pullrequests/7"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"pullRequestId": 7, "title": "Renamed", "status": "active",
+				"description": "cc @<" + guid + "> and the part that lists cut",
+				"repository":  map[string]any{"name": "R", "project": map[string]string{"name": "P"}}})
 		case strings.HasSuffix(r.URL.Path, "/threads") && threadsFail:
 			w.WriteHeader(http.StatusForbidden)
 			_ = json.NewEncoder(w).Encode(map[string]string{"message": "no access"})
@@ -161,6 +167,22 @@ func TestPullRequestDetailFetch(t *testing.T) {
 	if view := ansi.Strip(d.View()); !strings.Contains(view, "ping @Dana") || !strings.Contains(view, "cc @Dana") || !strings.Contains(view, "Alice") {
 		t.Errorf("fetched view:\n%s", view)
 	}
+	// The pull request from the list has a cut description, and may be out of date.
+	if view := ansi.Strip(d.View()); !strings.Contains(view, "the part that lists cut") || !strings.Contains(view, "Renamed") {
+		t.Errorf("the pull request was not read again:\n%s", view)
+	}
+
+	prFail = true
+	stale := NewPullRequestDetail(act, pr)
+	stale.SetSize(120, 40)
+	stale.Init()
+	if _, cmd := stale.Update(stale.fetch(stale.pr, stale.loadSeq)); cmd == nil {
+		t.Error("a pull request that could not be read again should be reported")
+	}
+	if view := ansi.Strip(stale.View()); !strings.Contains(view, "description may be cut short") || !strings.Contains(view, "ping @Dana") {
+		t.Errorf("a failed read of the pull request should say so and keep the rest:\n%s", view)
+	}
+	prFail = false
 
 	threadsFail = true
 	failed := NewPullRequestDetail(act, pr)

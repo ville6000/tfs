@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/viewport"
@@ -170,24 +171,30 @@ type threadsLoadedMsg struct {
 	// seq identifies the load that produced this message; only the newest load is applied.
 	seq int
 	pr  domain.PullRequest
-	// err means the threads could not be loaded (pr still carries the resolved description
+	// prErr means the pull request could not be read again (pr is the one the load started with);
+	// err that the threads could not be loaded (pr still carries the resolved description
 	// mentions); mentionErr that not every mentioned user could be named.
-	err, mentionErr error
+	prErr, err, mentionErr error
 }
 
-// PullRequestDetail shows one pull request with its comment threads, loading them when the
-// screen opens. Resolved threads start collapsed.
+// PullRequestDetail shows one pull request with its comment threads. When the screen opens it
+// loads them and reads the pull request again, because the server cuts the descriptions in lists
+// to 400 characters. Resolved threads start collapsed.
 type PullRequestDetail struct {
 	sid          int64
 	act          *Actions
 	pr           domain.PullRequest
 	vp           viewport.Model
 	width        int
+	prErr        error
 	loadErr      error
 	showResolved bool
 	// loadSeq counts loads started; results of an older load are dropped, because two loads in
 	// flight (open, then r) can finish in either order.
 	loadSeq int
+	// changed means pr was replaced (approved, set to auto-complete) since the newest load began,
+	// so what that load read of it may be older.
+	changed bool
 }
 
 // NewPullRequestDetail creates a pull request detail screen.
@@ -197,24 +204,37 @@ func NewPullRequestDetail(act *Actions, pr domain.PullRequest) *PullRequestDetai
 
 func (d *PullRequestDetail) load() tea.Cmd {
 	d.loadSeq++
+	d.changed = false
 	pr, seq := d.pr, d.loadSeq
-	return Busy(fmt.Sprintf("loading comments on !%d", pr.ID), func() tea.Msg { return d.fetch(pr, seq) })
+	return Busy(fmt.Sprintf("loading !%d", pr.ID), func() tea.Msg { return d.fetch(pr, seq) })
 }
 
-// fetch loads pr's threads and names the users its description and comments mention. Mentions
-// are resolved even when the threads fail, so the description is not left showing raw GUIDs.
+// fetch reads pr again and its threads, and names the users its description and comments mention.
+// Mentions are resolved even when the threads fail, so the description is not left showing raw
+// GUIDs.
 func (d *PullRequestDetail) fetch(pr domain.PullRequest, seq int) tea.Msg {
 	ctx := context.Background()
+	var fresh domain.PullRequest
+	var prErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { fresh, prErr = d.act.Client.GetPullRequest(ctx, pr.ID) })
 	threads, err := d.act.Client.PullRequestThreads(ctx, pr.Project, pr.Repository, pr.ID)
+	wg.Wait()
+	if prErr == nil {
+		pr = fresh
+	}
 	// Replaced even on failure: pr is a copy sharing the threads on screen, which ResolveMentions
 	// would otherwise write into while the UI reads them.
 	pr.Threads = threads
 	mentionErr := d.act.Client.ResolveMentions(ctx, &pr)
-	return threadsLoadedMsg{screen: d.sid, seq: seq, pr: pr, err: err, mentionErr: mentionErr}
+	return threadsLoadedMsg{screen: d.sid, seq: seq, pr: pr, prErr: prErr, err: err, mentionErr: mentionErr}
 }
 
 func (d *PullRequestDetail) render() {
 	content := ui.RenderPullRequest(d.pr, d.width, true, !d.showResolved)
+	if d.prErr != nil {
+		content += "\n\n" + ui.Danger.Render("The pull request could not be read again, so its description may be cut short: "+d.prErr.Error())
+	}
 	switch {
 	case d.loadErr != nil:
 		content += "\n\n" + ui.Danger.Render("Comments could not be loaded: "+d.loadErr.Error())
@@ -258,7 +278,7 @@ func (d *PullRequestDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		if msg.pr.ID == d.pr.ID {
 			// The pull request is read again without its threads; keep the ones loaded.
 			msg.pr.Threads, msg.pr.Mentions = d.pr.Threads, d.pr.Mentions
-			d.pr = msg.pr
+			d.pr, d.changed = msg.pr, true
 			d.render()
 		}
 		return d, nil
@@ -266,19 +286,20 @@ func (d *PullRequestDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		if msg.screen != d.sid || msg.seq != d.loadSeq {
 			return d, nil
 		}
-		// Take only what the load adds: the pull request itself may have changed since it began
-		// (approved, set to auto-complete).
-		d.pr.Mentions = msg.pr.Mentions
 		if msg.err != nil {
-			// Keep the threads already shown.
-			d.loadErr = msg.err
-			d.render()
-			return d, StatusErr(msg.err)
+			msg.pr.Threads = d.pr.Threads // keep the threads already shown
 		}
-		d.pr.Threads, d.loadErr = msg.pr.Threads, nil
+		if d.changed || msg.prErr != nil {
+			d.pr.Threads, d.pr.Mentions = msg.pr.Threads, msg.pr.Mentions
+		} else {
+			d.pr = msg.pr
+		}
+		d.prErr, d.loadErr = msg.prErr, msg.err
 		d.render()
-		if msg.mentionErr != nil {
-			return d, StatusErr(msg.mentionErr)
+		for _, err := range []error{msg.prErr, msg.err, msg.mentionErr} {
+			if err != nil {
+				return d, StatusErr(err)
+			}
 		}
 		return d, nil
 	case tea.KeyPressMsg:

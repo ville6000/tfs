@@ -167,6 +167,19 @@ func TestWorkItemWorktreeFromLatestDefault(t *testing.T) {
 		t.Errorf("new branch should not track the base, tracks %q", up)
 	}
 
+	// Once the worktree is removed, its branch and the work on it are still there to go back to.
+	gitRun(t, wt, "commit", "-q", "--allow-empty", "-m", "my work")
+	gitRun(t, clone, "worktree", "remove", wt)
+	if out, err = runCLI(t, "wi", "worktree", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Created worktree "+wt+" on existing branch feature/7-fix-login-7") {
+		t.Errorf("output: %s", out)
+	}
+	if s := gitRun(t, wt, "log", "-1", "--format=%s"); s != "my work" {
+		t.Errorf("worktree of the existing branch is at %q", s)
+	}
+
 	// --base starts it elsewhere, without needing the remote.
 	gitRun(t, clone, "remote", "remove", "origin")
 	other := filepath.Join(tmp, "other")
@@ -247,11 +260,8 @@ func TestTUIGitActionsDoNotPrompt(t *testing.T) {
 	w := domain.WorkItem{ID: 7, Title: "Fix login", Type: "User Story"}
 	pr := domain.PullRequest{ID: 5, SourceBranch: "feature/pr"}
 	for name, run := range map[string]func(context.Context) error{
-		"branch": func(ctx context.Context) error { _, err := act.Branch(ctx, w); return err },
-		"worktree": func(ctx context.Context) error {
-			_, _, err := act.Worktree(ctx, w)
-			return err
-		},
+		"branch":      func(ctx context.Context) error { _, err := act.Branch(ctx, w); return err },
+		"worktree":    func(ctx context.Context) error { _, err := act.Worktree(ctx, w); return err },
 		"checkout":    func(ctx context.Context) error { _, err := act.CheckoutPR(ctx, pr, false); return err },
 		"pr worktree": func(ctx context.Context) error { _, err := act.CheckoutPR(ctx, pr, true); return err },
 	} {

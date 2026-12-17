@@ -210,7 +210,7 @@ func (a *App) actions() *tui.Actions {
 	return &tui.Actions{
 		Client: a.client,
 		Open:   browser.Open,
-		Worktree: func(ctx context.Context, w domain.WorkItem) (string, string, error) {
+		Worktree: func(ctx context.Context, w domain.WorkItem) (string, error) {
 			return a.workItemWorktree(ctx, g, w, "", "")
 		},
 		Branch: func(ctx context.Context, w domain.WorkItem) (string, error) {

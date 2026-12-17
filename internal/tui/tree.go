@@ -36,6 +36,7 @@ type reorderDoneMsg struct {
 
 type treeLoadedMsg struct {
 	screen int64
+	edits  int // TreeView.edits when the load began
 	tree   domain.Tree
 	err    error
 }
@@ -70,6 +71,12 @@ type TreeView struct {
 	// repeated presses reach the server in sequence and the last position wins.
 	pendingMoves []int
 	saving       bool
+
+	// edits counts the changes made to the tree here and the moves saved. A load during which it
+	// grew may have read the server before the change, so its answer is not shown; the tree is
+	// loaded again instead, after the moves are saved (reloadWhenSaved).
+	edits           int
+	reloadWhenSaved bool
 }
 
 // NewTreeView creates a tree screen.
@@ -78,9 +85,10 @@ func NewTreeView(title string, act *Actions, load func(context.Context) (domain.
 }
 
 func (t *TreeView) reload() tea.Cmd {
+	edits := t.edits
 	return Busy("loading hierarchy", func() tea.Msg {
 		tree, err := t.load(context.Background())
-		return treeLoadedMsg{screen: t.id, tree: tree, err: err}
+		return treeLoadedMsg{screen: t.id, edits: edits, tree: tree, err: err}
 	})
 }
 
@@ -212,6 +220,7 @@ func (t *TreeView) move(w domain.WorkItem, delta int) tea.Cmd {
 	if _, err := domain.MoveSibling(nodes, w.ID, delta, orphans); err != nil {
 		return Status(fmt.Sprintf("#%d is %s", w.ID, err))
 	}
+	t.edits++
 	t.flatten()
 	if !slices.Contains(t.pendingMoves, w.ID) {
 		t.pendingMoves = append(t.pendingMoves, w.ID)
@@ -281,6 +290,13 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			t.err = msg.err
 			return t, StatusErr(msg.err)
 		}
+		if t.saving {
+			t.reloadWhenSaved = true
+			return t, nil
+		}
+		if msg.edits != t.edits {
+			return t, t.reload()
+		}
 		t.err = nil
 		t.tree = &msg.tree
 		t.flatten()
@@ -289,6 +305,7 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		}
 		return t, nil
 	case workItemChangedMsg:
+		t.edits++
 		if t.tree != nil {
 			replaceItem(t.tree.Roots, msg.item)
 			replaceItem(t.tree.Orphans, msg.item)
@@ -299,9 +316,10 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			return t, nil
 		}
 		t.saving = false
+		t.edits++
 		if msg.err != nil {
 			// Resync with the server rather than guess which local moves were saved.
-			t.pendingMoves = nil
+			t.pendingMoves, t.reloadWhenSaved = nil, false
 			return t, tea.Batch(StatusErr(msg.err), t.reload())
 		}
 		if t.tree != nil {
@@ -311,8 +329,13 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		if next := t.saveNext(); next != nil {
 			return t, next
 		}
+		if t.reloadWhenSaved {
+			t.reloadWhenSaved = false
+			return t, tea.Batch(Status("backlog order saved"), t.reload())
+		}
 		return t, Status("backlog order saved")
 	case workItemCreatedMsg:
+		t.edits++
 		if t.tree == nil {
 			return t, nil
 		}

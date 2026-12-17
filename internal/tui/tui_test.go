@@ -320,6 +320,61 @@ func TestTreeMoveQueuesSaves(t *testing.T) {
 	}
 }
 
+// A load that was running while an item moved may have read the old order: its answer must not
+// undo the move on screen, and the tree is loaded again once the move is saved.
+func TestTreeMoveKeptWhenLoadFinishes(t *testing.T) {
+	loads := 0
+	setup := func() *TreeView {
+		loads = 0
+		tv := NewTreeView("t", &Actions{}, func(context.Context) (domain.Tree, error) { loads++; return orderedTree(), nil })
+		tv.SetSize(80, 20)
+		tv.Update(treeLoadedMsg{screen: tv.id, tree: orderedTree()})
+		tv.Update(press("G")) // #3
+		return tv
+	}
+	loaded := func(cmd tea.Cmd) tea.Msg {
+		for _, msg := range collect(cmd) {
+			if m, ok := msg.(treeLoadedMsg); ok {
+				return m
+			}
+		}
+		t.Fatal("no load ran")
+		return nil
+	}
+	saved := reorderDoneMsg{id: 3, orders: map[int]float64{3: 15}}
+
+	// r, K, and the load's answer comes before the move is saved.
+	tv := setup()
+	_, cmd := tv.Update(press("r"))
+	old := loaded(cmd)
+	tv.Update(press("K"))
+	tv.Update(old)
+	if entryIDs(tv) != "1,3,2" {
+		t.Errorf("the old order replaced the move: %s", entryIDs(tv))
+	}
+	saved.screen = tv.id
+	_, cmd = tv.Update(saved)
+	if tv.Update(loaded(cmd)); loads != 2 {
+		t.Errorf("%d loads; want the tree loaded again after the save", loads)
+	}
+
+	// r, K, and the move is saved before the load's answer comes.
+	tv = setup()
+	_, cmd = tv.Update(press("r"))
+	old = loaded(cmd)
+	tv.Update(press("K"))
+	saved.screen = tv.id
+	tv.Update(saved)
+	_, cmd = tv.Update(old)
+	if entryIDs(tv) != "1,3,2" {
+		t.Errorf("the old order replaced the saved move: %s", entryIDs(tv))
+	}
+	// The second load began after the save, so what it read is shown.
+	if tv.Update(loaded(cmd)); loads != 2 || entryIDs(tv) != "1,2,3" {
+		t.Errorf("%d loads, showing %s; want the second load's answer", loads, entryIDs(tv))
+	}
+}
+
 func TestTreeMoveNeedsBacklogOrder(t *testing.T) {
 	tv := NewTreeView("t", &Actions{}, nil)
 	tv.SetSize(80, 20)

@@ -146,7 +146,7 @@ func (l *PullRequestList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyEnter):
 			return l, Push(NewPullRequestDetail(l.act, pr))
 		case key.Matches(msg, keyOpen):
-			return l, l.act.open(pr.URL)
+			return l, openURL(l.act.Open, pr.URL)
 		case key.Matches(msg, keyCopy):
 			return l, copyURL(pr.URL)
 		case key.Matches(msg, keyCheckout):
@@ -308,7 +308,7 @@ func (d *PullRequestDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		}
 		switch {
 		case key.Matches(msg, keyOpen):
-			return d, d.act.open(d.pr.URL)
+			return d, openURL(d.act.Open, d.pr.URL)
 		case key.Matches(msg, keyCopy):
 			return d, copyURL(d.pr.URL)
 		case key.Matches(msg, keyCheckout):

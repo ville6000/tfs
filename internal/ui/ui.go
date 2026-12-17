@@ -624,6 +624,11 @@ func PullRequestTitle(p domain.PullRequest) (string, lipgloss.Style) {
 	return title, style
 }
 
+// PullRequestSummary describes a pull request for a confirmation.
+func PullRequestSummary(p domain.PullRequest) string {
+	return fmt.Sprintf("!%d %s\n%s · %s → %s", p.ID, p.Title, p.Repository, p.SourceBranch, p.TargetBranch)
+}
+
 // ReviewVia renders whom a review was requested from: the user ("you") or one of their groups.
 func ReviewVia(r domain.ReviewRequest) string {
 	if r.Via == "" {

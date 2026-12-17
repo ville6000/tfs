@@ -100,7 +100,7 @@ func ChildTypeOptions(cats []TypeCategory, parentType string) []string {
 
 	def := ""
 	for _, c := range cats {
-		if c.RefName == categoryHidden || !containsFold(c.Types, parentType) {
+		if c.RefName == categoryHidden || !ContainsFold(c.Types, parentType) {
 			continue
 		}
 		child := childCategory[c.RefName]
@@ -134,7 +134,8 @@ func withFirst(list []string, first string) []string {
 	return out
 }
 
-func containsFold(list []string, v string) bool {
+// ContainsFold reports whether list has v, ignoring case.
+func ContainsFold(list []string, v string) bool {
 	for _, s := range list {
 		if strings.EqualFold(s, v) {
 			return true

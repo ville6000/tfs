@@ -409,7 +409,7 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyMoveDown):
 			return t, t.move(w, 1)
 		case key.Matches(msg, keyOpen):
-			return t, t.act.open(w.URL)
+			return t, openURL(t.act.Open, w.URL)
 		case key.Matches(msg, keyCopy):
 			return t, copyURL(w.URL)
 		case key.Matches(msg, keyState):

@@ -36,13 +36,6 @@ type Releases struct {
 // releaseChangedMsg announces that a release was approved or rejected.
 type releaseChangedMsg struct{ releaseID int }
 
-func (r *Releases) open(url string) tea.Cmd {
-	if err := r.Open(url); err != nil {
-		return StatusErr(err)
-	}
-	return Status("opened " + url)
-}
-
 func (r *Releases) actions() *Actions {
 	if r.Actions == nil {
 		r.Actions = &Actions{Client: r.Client, Open: r.Open}
@@ -199,7 +192,7 @@ func (d *ReleaseDashboard) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyEnter):
 			return d, Push(NewReleaseHistory(d.r, o.Pipeline))
 		case key.Matches(msg, keyOpen):
-			return d, d.r.open(o.Pipeline.URL)
+			return d, openURL(d.r.Open, o.Pipeline.URL)
 		}
 	}
 	var cmd tea.Cmd
@@ -293,7 +286,7 @@ func (h *ReleaseHistory) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyEnter):
 			return h, Push(NewReleaseView(h.r, rel.ID))
 		case key.Matches(msg, keyOpen):
-			return h, h.r.open(rel.URL)
+			return h, openURL(h.r.Open, rel.URL)
 		}
 	}
 	var cmd tea.Cmd
@@ -573,10 +566,10 @@ func (v *ReleaseView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			return v, v.r.decideStage(*v.release, stage, key.Matches(msg, keyApprove))
 		case key.Matches(msg, keyOpen):
 			if !v.onItems {
-				return v, v.r.open(v.release.URL)
+				return v, openURL(v.r.Open, v.release.URL)
 			}
 			if w, ok := v.selectedItem(); ok {
-				return v, v.r.open(w.URL)
+				return v, openURL(v.r.Open, w.URL)
 			}
 			return v, nil
 		case key.Matches(msg, keyEnter):
@@ -688,7 +681,7 @@ func (l *ApprovalsList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyEnter):
 			return l, Push(NewReleaseView(l.r, a.ReleaseID))
 		case key.Matches(msg, keyOpen):
-			return l, l.r.open(l.r.Client.ReleaseWebURL(l.r.Project, a.ReleaseID))
+			return l, openURL(l.r.Open, l.r.Client.ReleaseWebURL(l.r.Project, a.ReleaseID))
 		}
 	}
 	var cmd tea.Cmd

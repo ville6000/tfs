@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -397,12 +396,9 @@ func (c *Client) activePullRequests(ctx context.Context, project string) ([]doma
 // group memberships cannot be read, reviews requested from groups are left out and the result's
 // Note says so.
 func (c *Client) MyPullRequests(ctx context.Context, project string) (domain.MyPullRequests, error) {
-	who, err := c.whoAmI(ctx)
+	myID, err := c.myID(ctx)
 	if err != nil {
 		return domain.MyPullRequests{}, err
-	}
-	if who.ID == "" {
-		return domain.MyPullRequests{}, errors.New("server did not return an id for the authenticated user")
 	}
 	prs, err := c.activePullRequests(ctx, project)
 	if err != nil {
@@ -410,12 +406,12 @@ func (c *Client) MyPullRequests(ctx context.Context, project string) (domain.MyP
 	}
 	var reviewers []string
 	for _, pr := range prs {
-		if strings.EqualFold(pr.CreatedByID, who.ID) {
+		if strings.EqualFold(pr.CreatedByID, myID) {
 			continue
 		}
 		for _, r := range pr.Reviewers {
 			// Groups are not always marked as such, so every other reviewer is looked up.
-			if r.ID != "" && !strings.EqualFold(r.ID, who.ID) {
+			if r.ID != "" && !strings.EqualFold(r.ID, myID) {
 				reviewers = append(reviewers, r.ID)
 			}
 		}
@@ -430,7 +426,7 @@ func (c *Client) MyPullRequests(ctx context.Context, project string) (domain.MyP
 			}
 		}
 	}
-	out := domain.SplitMyPullRequests(prs, who.ID, groups)
+	out := domain.SplitMyPullRequests(prs, myID, groups)
 	out.Note = note
 	return out, nil
 }
@@ -461,14 +457,11 @@ func (c *Client) Vote(ctx context.Context, pr domain.PullRequest, vote int) erro
 	if err := pr.CheckOpen(); err != nil {
 		return err
 	}
-	who, err := c.whoAmI(ctx)
+	myID, err := c.myID(ctx)
 	if err != nil {
 		return err
 	}
-	if who.ID == "" {
-		return errors.New("server did not return an id for the authenticated user")
-	}
-	path, err := pullRequestPath(pr, "/reviewers/"+seg(who.ID))
+	path, err := pullRequestPath(pr, "/reviewers/"+seg(myID))
 	if err != nil {
 		return err
 	}
@@ -478,7 +471,7 @@ func (c *Client) Vote(ctx context.Context, pr domain.PullRequest, vote int) erro
 	}{Vote: vote}
 	// Say again that a required reviewer is required, so the vote never makes them optional.
 	for _, r := range pr.Reviewers {
-		if strings.EqualFold(r.ID, who.ID) && r.IsRequired {
+		if strings.EqualFold(r.ID, myID) && r.IsRequired {
 			body.IsRequired = true
 		}
 	}
@@ -492,16 +485,13 @@ const noIdentity = "00000000-0000-0000-0000-000000000000"
 // SetAutoComplete makes the pull request complete with opts once its policies pass, on behalf
 // of the authenticated user, and returns it as updated.
 func (c *Client) SetAutoComplete(ctx context.Context, pr domain.PullRequest, opts domain.CompletionOptions) (domain.PullRequest, error) {
-	who, err := c.whoAmI(ctx)
+	myID, err := c.myID(ctx)
 	if err != nil {
 		return domain.PullRequest{}, err
 	}
-	if who.ID == "" {
-		return domain.PullRequest{}, errors.New("server did not return an id for the authenticated user")
-	}
 	o := fromDomainCompletion(opts)
 	return c.updatePullRequest(ctx, pr, "set auto-complete of", map[string]any{
-		"autoCompleteSetBy": map[string]string{"id": who.ID},
+		"autoCompleteSetBy": map[string]string{"id": myID},
 		"completionOptions": o,
 	})
 }

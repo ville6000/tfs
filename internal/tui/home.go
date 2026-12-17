@@ -355,7 +355,7 @@ func (h *Home) action(msg tea.KeyPressMsg) tea.Cmd {
 		case key.Matches(msg, keyEnter):
 			return Push(NewReleaseView(h.rel, e.ReleaseID))
 		case key.Matches(msg, keyOpen):
-			return h.rel.open(url)
+			return openURL(h.rel.Open, url)
 		case key.Matches(msg, keyCopy):
 			return copyURL(url)
 		}
@@ -364,7 +364,7 @@ func (h *Home) action(msg tea.KeyPressMsg) tea.Cmd {
 		case key.Matches(msg, keyEnter):
 			return Push(NewBuildView(h.builds, e.ID))
 		case key.Matches(msg, keyOpen):
-			return h.builds.open(e.URL)
+			return openURL(h.builds.Open, e.URL)
 		case key.Matches(msg, keyCopy):
 			return copyURL(e.URL)
 		}
@@ -373,7 +373,7 @@ func (h *Home) action(msg tea.KeyPressMsg) tea.Cmd {
 		case key.Matches(msg, keyEnter):
 			return Push(NewWorkItemDetail(h.act, e.ID))
 		case key.Matches(msg, keyOpen):
-			return h.act.open(e.URL)
+			return openURL(h.act.Open, e.URL)
 		case key.Matches(msg, keyCopy):
 			return copyURL(e.URL)
 		case key.Matches(msg, keyState):
@@ -396,7 +396,7 @@ func (h *Home) pullRequestKey(msg tea.KeyPressMsg, pr domain.PullRequest, review
 	case key.Matches(msg, keyEnter):
 		return Push(NewPullRequestDetail(h.act, pr))
 	case key.Matches(msg, keyOpen):
-		return h.act.open(pr.URL)
+		return openURL(h.act.Open, pr.URL)
 	case key.Matches(msg, keyCopy):
 		return copyURL(pr.URL)
 	case key.Matches(msg, keyCheckout):

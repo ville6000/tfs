@@ -98,7 +98,7 @@ func (d *WorkItemDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		w := d.detail.WorkItem
 		switch {
 		case key.Matches(msg, keyOpen):
-			return d, d.act.open(w.URL)
+			return d, openURL(d.act.Open, w.URL)
 		case key.Matches(msg, keyCopy):
 			return d, copyURL(w.URL)
 		case key.Matches(msg, keyComment):

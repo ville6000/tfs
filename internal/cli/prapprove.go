@@ -8,6 +8,7 @@ import (
 
 	"github.com/ville6000/tfs/internal/domain"
 	"github.com/ville6000/tfs/internal/output"
+	"github.com/ville6000/tfs/internal/ui"
 )
 
 // completionFlags are the auto-complete options of `pr approve --auto-complete` and
@@ -76,11 +77,6 @@ func (a *App) completionOptions(ctx context.Context, cmd *cobra.Command, pr doma
 	return opts, nil
 }
 
-// pullRequestDetail describes pr for a confirmation.
-func pullRequestDetail(pr domain.PullRequest) string {
-	return fmt.Sprintf("!%d %s\n%s · %s → %s", pr.ID, pr.Title, pr.Repository, pr.SourceBranch, pr.TargetBranch)
-}
-
 // printPullRequest prints the pull request as the server has it now, for --json.
 func (a *App) printPullRequest(ctx context.Context, id int) error {
 	client, err := a.api()
@@ -132,7 +128,7 @@ auto-complete.`,
 			if err := pr.CheckOpen(); err != nil {
 				return err
 			}
-			question, detail := fmt.Sprintf("Approve !%d?", pr.ID), pullRequestDetail(pr)
+			question, detail := fmt.Sprintf("Approve !%d?", pr.ID), ui.PullRequestSummary(pr)
 			var opts domain.CompletionOptions
 			if autoComplete {
 				if opts, err = a.completionOptions(ctx, cmd, pr, f); err != nil {
@@ -233,7 +229,7 @@ views, press m.`,
 					a.printf("Auto-complete of !%d is already off\n", pr.ID)
 					return nil
 				}
-				if err := a.confirm(yes, "a pull request", fmt.Sprintf("Turn off auto-complete of !%d?", pr.ID), pullRequestDetail(pr), "Turn off"); err != nil {
+				if err := a.confirm(yes, "a pull request", fmt.Sprintf("Turn off auto-complete of !%d?", pr.ID), ui.PullRequestSummary(pr), "Turn off"); err != nil {
 					return err
 				}
 				updated, err := client.CancelAutoComplete(ctx, pr)
@@ -254,7 +250,7 @@ views, press m.`,
 			if pr.HasAutoComplete() {
 				question = fmt.Sprintf("Change how !%d auto-completes?", pr.ID)
 			}
-			if err := a.confirm(yes, "a pull request", question, pullRequestDetail(pr)+"\nauto-complete: "+opts.Summary(), "Set auto-complete"); err != nil {
+			if err := a.confirm(yes, "a pull request", question, ui.PullRequestSummary(pr)+"\nauto-complete: "+opts.Summary(), "Set auto-complete"); err != nil {
 				return err
 			}
 			updated, err := client.SetAutoComplete(ctx, pr, opts)

@@ -114,7 +114,7 @@ func (v *ActivityView) action(msg tea.KeyPressMsg, item any) tea.Cmd {
 	case key.Matches(msg, keyEnter):
 		return Push(details())
 	case key.Matches(msg, keyOpen):
-		return v.act.open(url)
+		return openURL(v.act.Open, url)
 	case key.Matches(msg, keyCopy):
 		return copyURL(url)
 	}

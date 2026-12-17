@@ -48,8 +48,9 @@ type commentAddedMsg struct{ id int }
 // fallbackStates is offered when the server cannot list a type's states.
 var fallbackStates = []string{"New", "Active", "Resolved", "Closed", "Removed", "To Do", "In Progress", "Done"}
 
-func (a *Actions) open(url string) tea.Cmd {
-	if err := a.Open(url); err != nil {
+// openURL opens url with open and reports how that went.
+func openURL(open func(url string) error, url string) tea.Cmd {
+	if err := open(url); err != nil {
 		return StatusErr(err)
 	}
 	return Status("opened " + url)

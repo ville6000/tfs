@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -78,23 +77,20 @@ func (c *Client) readIdentities(ctx context.Context, ids []string, membership st
 // to, directly or through other groups. Reading memberships needs the Identity "Read" scope.
 // Answers are cached, so repeated calls only look up identities not seen before.
 func (c *Client) MemberGroups(ctx context.Context, ids []string) (map[string]bool, error) {
-	who, err := c.whoAmI(ctx)
+	myID, err := c.myID(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if who.ID == "" {
-		return nil, errors.New("server did not return an id for the authenticated user")
 	}
 	c.groupsMu.Lock()
 	defer c.groupsMu.Unlock()
 	if c.memberOf == nil {
-		me, err := c.readIdentities(ctx, []string{who.ID}, "expanded")
+		me, err := c.readIdentities(ctx, []string{myID}, "expanded")
 		if err != nil {
 			return nil, err
 		}
 		memberOf := map[string]bool{}
 		for _, r := range me {
-			if strings.EqualFold(r.ID, who.ID) {
+			if strings.EqualFold(r.ID, myID) {
 				for _, d := range r.MemberOf {
 					memberOf[string(d)] = true
 				}

@@ -202,7 +202,7 @@ Test Case, Test Plan and Test Suite are hidden unless requested with --type.`,
 			types := domain.ResolveSlugs(f.types)
 			noTypes := domain.ResolveSlugs(f.noTypes)
 			for _, d := range domain.DefaultTreeExcludedTypes {
-				if !containsFold(types, d) {
+				if !domain.ContainsFold(types, d) {
 					noTypes = append(noTypes, d)
 				}
 			}
@@ -399,15 +399,6 @@ features on that team's board are shown, and their children are counted wherever
 	return cmd
 }
 
-func containsFold(list []string, v string) bool {
-	for _, s := range list {
-		if strings.EqualFold(s, v) {
-			return true
-		}
-	}
-	return false
-}
-
 // pickWorkItem resolves an id argument, or shows a picker of open items when it is omitted.
 func (a *App) pickWorkItem(ctx context.Context, args []string, title string) (int, error) {
 	if len(args) == 1 {
@@ -540,7 +531,7 @@ func (a *App) wiCreateCmd() *cobra.Command {
 					v.Parent = strconv.Itoa(parent)
 				}
 				types := []string{"Task", "Bug", "User Story", "Product Backlog Item", "Feature", "Epic", "Issue"}
-				if !containsFold(types, v.Type) {
+				if !domain.ContainsFold(types, v.Type) {
 					types = append([]string{v.Type}, types...)
 				}
 				if err := tui.RunCreateForm(&v, types); err != nil {

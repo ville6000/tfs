@@ -145,7 +145,7 @@ func (l *WorkItemList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyEnter):
 			return l, Push(NewWorkItemDetail(l.act, w.ID))
 		case key.Matches(msg, keyOpen):
-			return l, l.act.open(w.URL)
+			return l, openURL(l.act.Open, w.URL)
 		case key.Matches(msg, keyCopy):
 			return l, copyURL(w.URL)
 		case key.Matches(msg, keyState):

@@ -116,11 +116,8 @@ type TeamFieldValue struct {
 	IncludeChildren bool
 }
 
-// Query limits.
-const (
-	DefaultWorkItemTop = 50
-	MaxWorkItemTop     = 1000
-)
+// MaxWorkItemTop is the most work items a query can ask for.
+const MaxWorkItemTop = 1000
 
 // Validate checks the query bounds.
 func (q WorkItemQuery) Validate() error {

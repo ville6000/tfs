@@ -24,7 +24,7 @@ type ProgressLevel struct {
 }
 
 // Has reports whether typ is one of the level's types.
-func (l ProgressLevel) Has(typ string) bool { return containsFold(l.Types, typ) }
+func (l ProgressLevel) Has(typ string) bool { return ContainsFold(l.Types, typ) }
 
 // ProgressLevels returns the levels the progress view counts: Epics by their Features and
 // Features by their requirements (User Stories, Product Backlog Items, …). A process without
@@ -56,7 +56,7 @@ func ProgressTypes(levels []ProgressLevel, children bool) []string {
 	var out []string
 	add := func(types []string) {
 		for _, t := range types {
-			if !containsFold(out, t) {
+			if !ContainsFold(out, t) {
 				out = append(out, t)
 			}
 		}
@@ -169,7 +169,7 @@ func (s StateSplits) Finished(types []string) []string {
 	for _, t := range types {
 		v := s.Of(t)
 		for _, st := range slices.Concat(v.Done, v.Removed) {
-			if !containsFold(out, st) {
+			if !ContainsFold(out, st) {
 				out = append(out, st)
 			}
 		}

@@ -41,13 +41,6 @@ func (b *Builds) clock() time.Time {
 	return time.Now()
 }
 
-func (b *Builds) open(url string) tea.Cmd {
-	if err := b.Open(url); err != nil {
-		return StatusErr(err)
-	}
-	return Status("opened " + url)
-}
-
 type buildTickMsg struct{ screen int64 }
 
 func tick(screen int64) tea.Cmd {
@@ -158,7 +151,7 @@ func (l *BuildList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyEnter):
 			return l, Push(NewBuildView(l.b, b.ID))
 		case key.Matches(msg, keyOpen):
-			return l, l.b.open(b.URL)
+			return l, openURL(l.b.Open, b.URL)
 		case key.Matches(msg, keyCopy):
 			return l, copyURL(b.URL)
 		}
@@ -376,7 +369,7 @@ func (v *BuildView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 		case key.Matches(msg, keyRefresh):
 			return v, v.reload()
 		case key.Matches(msg, keyOpen):
-			return v, v.b.open(v.build.URL)
+			return v, openURL(v.b.Open, v.build.URL)
 		case key.Matches(msg, keyCopy):
 			return v, copyURL(v.build.URL)
 		case key.Matches(msg, keyNextFailure):
@@ -469,7 +462,7 @@ func (l *LogView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			l.vp.GotoBottom()
 			return l, nil
 		case key.Matches(msg, keyOpen):
-			return l, l.b.open(l.build.URL)
+			return l, openURL(l.b.Open, l.build.URL)
 		case key.Matches(msg, keyRefresh):
 			return l, l.reload()
 		}

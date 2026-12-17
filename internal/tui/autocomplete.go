@@ -23,11 +23,6 @@ var (
 // screen.
 type pullRequestChangedMsg struct{ pr domain.PullRequest }
 
-// pullRequestSummary describes pr for a confirmation.
-func pullRequestSummary(pr domain.PullRequest) string {
-	return fmt.Sprintf("!%d %s\n%s · %s → %s", pr.ID, pr.Title, pr.Repository, pr.SourceBranch, pr.TargetBranch)
-}
-
 // changedPR announces pr, read again from the server when it can be, with status.
 func (a *Actions) changedPR(ctx context.Context, pr domain.PullRequest, status StatusMsg) tea.Msg {
 	if fresh, err := a.Client.GetPullRequest(ctx, pr.ID); err == nil {
@@ -41,7 +36,7 @@ func (a *Actions) approvePR(pr domain.PullRequest) tea.Cmd {
 	if err := pr.CheckOpen(); err != nil {
 		return StatusErr(err)
 	}
-	return Push(NewQuestion(fmt.Sprintf("Approve !%d", pr.ID), fmt.Sprintf("Approve !%d?", pr.ID), pullRequestSummary(pr), "Approve", func() tea.Cmd {
+	return Push(NewQuestion(fmt.Sprintf("Approve !%d", pr.ID), fmt.Sprintf("Approve !%d?", pr.ID), ui.PullRequestSummary(pr), "Approve", func() tea.Cmd {
 		return Busy("approving", func() tea.Msg {
 			ctx := context.Background()
 			if err := a.Client.Vote(ctx, pr, domain.VoteApprove); err != nil {
@@ -83,7 +78,7 @@ func (a *Actions) autoComplete(pr domain.PullRequest, approve bool) tea.Cmd {
 // turnOffAutoComplete asks to turn off auto-complete of pr, then turns it off.
 func (a *Actions) turnOffAutoComplete(pr domain.PullRequest) *Confirm {
 	question := fmt.Sprintf("Turn off auto-complete of !%d?", pr.ID)
-	detail := pullRequestSummary(pr) + fmt.Sprintf("\nauto-complete: %s · set by %s", pr.CompletionOptions.Summary(), pr.AutoCompleteSetBy)
+	detail := ui.PullRequestSummary(pr) + fmt.Sprintf("\nauto-complete: %s · set by %s", pr.CompletionOptions.Summary(), pr.AutoCompleteSetBy)
 	return NewQuestion(fmt.Sprintf("Auto-complete !%d", pr.ID), question, detail, "Turn off", func() tea.Cmd {
 		return Busy("turning off auto-complete", func() tea.Msg {
 			updated, err := a.Client.CancelAutoComplete(context.Background(), pr)
@@ -211,7 +206,7 @@ func (f *AutoCompleteForm) SetSize(w, h int) {
 }
 
 func (f *AutoCompleteForm) headerLines() []string {
-	lines := strings.Split(ui.Bold.Render(pullRequestSummary(f.pr)), "\n")
+	lines := strings.Split(ui.Bold.Render(ui.PullRequestSummary(f.pr)), "\n")
 	if f.note != "" {
 		lines = append(lines, styleLines(ui.Muted, clampLines(f.note, f.width, 2))...)
 	}

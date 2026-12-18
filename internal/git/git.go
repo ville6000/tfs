@@ -62,6 +62,12 @@ func (g Git) Root(ctx context.Context) (string, error) {
 	return g.run(ctx, "rev-parse", "--show-toplevel")
 }
 
+// Editor returns the editor command git uses for commit messages (GIT_EDITOR, core.editor,
+// VISUAL, EDITOR, then git's default), a shell command such as "code --wait".
+func (g Git) Editor(ctx context.Context) (string, error) {
+	return g.run(ctx, "var", "GIT_EDITOR")
+}
+
 // CurrentBranch returns the checked-out branch name ("HEAD" when detached).
 func (g Git) CurrentBranch(ctx context.Context) (string, error) {
 	return g.run(ctx, "rev-parse", "--abbrev-ref", "HEAD")

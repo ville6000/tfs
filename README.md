@@ -273,6 +273,7 @@ tfs pr create --target develop
 tfs pr create --submit                       # create it: push, title from branch, link work item
 tfs pr create --submit --draft --title "Add reset endpoint" --description "Details"
 tfs pr create --submit --fill-commits        # the branch's commits as the description
+tfs pr create --submit --editor              # write title and description in your editor, from the template
 tfs pr create --submit --work-item 123 --work-item '#124'
 tfs pr approve 4567                          # vote approve, as yourself
 tfs pr approve 4567 --auto-complete          # and complete it once its policies pass
@@ -292,7 +293,13 @@ warning, and the pull request shows the remote's commits until you pull and push
 work item whose id is in the branch name, per `branchTemplate`. The title comes from the branch
 name without its prefix (`feature/42-add-reset-endpoint` → `Add reset endpoint`). The
 description is empty unless given; `--fill-commits` adds the branch's commits that are not on
-the target branch as a Markdown list, cut short to fit the server's 4000-character limit. In the
+the target branch as a Markdown list, cut short to fit the server's 4000-character limit.
+`--editor` (`-e`) opens the title (first line) and description in git's editor (`GIT_EDITOR`,
+`core.editor`, `VISUAL`, `EDITOR`) before creating it; without `--description` the description
+starts from the repository's pull request template, found where Azure Repos looks
+(`pull_request_template.md` or `.txt` in `.azuredevops`, `.vsts`, `docs` or the root, or a
+target-branch one in `pull_request_template/branches/`), read from your working tree. Save an
+empty file to cancel; when creating fails, tfs says where the text you wrote is kept. In the
 interactive `pr list`, press `n` to create a pull request for the current branch from a form
 with the same defaults; it offers to add the branch's commits to the description.
 

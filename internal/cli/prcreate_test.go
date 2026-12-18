@@ -159,4 +159,50 @@ func TestPullRequestCreateSubmit(t *testing.T) {
 	if got := created[2]["description"]; got != "Body\n\n- Add reset\n- Fix reset" {
 		t.Errorf("description %q", got)
 	}
+
+	// --editor starts from the title and the template; the first line edited is the title.
+	if err := os.MkdirAll(filepath.Join(clone, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(clone, "docs", "pull_request_template.md"), []byte("## Why\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_EDITOR", `f() { [ "$(cat "$1")" = "$(printf 'Add reset\n\n## Why')" ] && printf 'Edited\n\n## Why\nBecause\n' > "$1"; }; f`)
+	if out, errOut, err := runCLIWith(t, nil, "pr", "create", "--submit", "-e"); err != nil || !strings.Contains(out, "!4: Edited") {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if got := created[3]; got["title"] != "Edited" || got["description"] != "## Why\nBecause" {
+		t.Errorf("edited request %v", got)
+	}
+	t.Setenv("GIT_EDITOR", ": >") // an empty file cancels
+	if _, _, err := runCLIWith(t, nil, "pr", "create", "--submit", "--editor"); err == nil || !strings.Contains(err.Error(), "no title") || len(created) != 4 {
+		t.Errorf("cancel: %v, %d created", err, len(created))
+	}
+}
+
+// The branch's most specific template wins over the default, and folders go in Azure's order.
+func TestPullRequestTemplate(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"pull_request_template.txt":                           "root",
+		".azuredevops/pull_request_template.md":               "azure",
+		"docs/pull_request_template/branches/release.md":      "release",
+		".vsts/pull_request_template/branches/release/1.0.md": "release 1.0",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for target, want := range map[string]string{"main": "azure", "release/2.0": "release", "release/1.0": "release 1.0"} {
+		if got := pullRequestTemplate(root, target); got != want {
+			t.Errorf("%s: %q, want %q", target, got, want)
+		}
+	}
+	if got := pullRequestTemplate(t.TempDir(), "main"); got != "" {
+		t.Errorf("no template: %q", got)
+	}
 }

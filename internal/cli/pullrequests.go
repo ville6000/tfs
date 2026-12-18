@@ -2,8 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -259,7 +263,7 @@ func updateNote(u git.BranchUpdate, remote, branch string) string {
 
 func (a *App) prCreateCmd() *cobra.Command {
 	var target, title, description string
-	var printOnly, submit, draft, noPush, fillCommits bool
+	var printOnly, submit, draft, noPush, fillCommits, editor bool
 	var workItems []string
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -280,6 +284,10 @@ With --submit:
     fit the server's 4000-character limit
   - the work item in the branch name (per the branchTemplate config, e.g. feature/{id}-{slug})
     is linked, unless --work-item names the work items to link instead
+  - --editor opens the title (first line) and description in git's editor first. Without
+    --description the description starts from the repository's pull request template:
+    pull_request_template.md or .txt in .azuredevops, .vsts, docs or the root, or one for the
+    target branch in pull_request_template/branches/ there. Save an empty file to cancel.
 
 In the interactive pull request list (tfs pr list), press n to fill in the same details in a
 form and create the pull request.`,
@@ -288,11 +296,12 @@ form and create the pull request.`,
   tfs pr create --submit
   tfs pr create --submit --draft --title "Add reset endpoint" --description "Closes the API part"
   tfs pr create --submit --fill-commits
+  tfs pr create --submit --editor
   tfs pr create --submit --work-item 123 --work-item '#124'`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !submit {
-				for _, f := range []string{"title", "description", "fill-commits", "draft", "work-item", "no-push"} {
+				for _, f := range []string{"title", "description", "fill-commits", "draft", "work-item", "no-push", "editor"} {
 					if cmd.Flags().Changed(f) {
 						return fmt.Errorf("--%s requires --submit", f)
 					}
@@ -311,7 +320,7 @@ form and create the pull request.`,
 			}
 			if submit {
 				return a.submitPullRequest(ctx, client, submitOptions{
-					target: target, title: title, description: description, fillCommits: fillCommits, draft: draft,
+					target: target, title: title, description: description, fillCommits: fillCommits, draft: draft, editor: editor,
 					workItems: ids, explicitWorkItems: cmd.Flags().Changed("work-item"), noPush: noPush,
 				})
 			}
@@ -338,6 +347,7 @@ form and create the pull request.`,
 	fl.BoolVar(&draft, "draft", false, "create the pull request as a draft (with --submit)")
 	fl.StringArrayVar(&workItems, "work-item", nil, "work item to link, repeatable or comma-separated (default: the one in the branch name; with --submit)")
 	fl.BoolVar(&noPush, "no-push", false, "do not push the branch before creating the pull request (with --submit)")
+	fl.BoolVarP(&editor, "editor", "e", false, "write the title and description in git's editor, starting from the pull request template (with --submit)")
 	return cmd
 }
 
@@ -501,6 +511,75 @@ func createPullRequest(ctx context.Context, client *ado.Client, pc prContext, d 
 	return pr, push, err
 }
 
+// pullRequestTemplate returns the template Azure Repos fills a new pull request into target
+// with: the most specific one for the branch, else the default one; "" when there is none.
+// shortcut: reads the working tree with exact-case names, where the server reads the default
+// branch ignoring case; read it from the server if templates differ between branches.
+func pullRequestTemplate(root, target string) string {
+	var names []string
+	for parts := strings.Split(target, "/"); len(parts) > 0; parts = parts[:len(parts)-1] {
+		names = append(names, filepath.Join(append([]string{"pull_request_template", "branches"}, parts...)...))
+	}
+	names = append(names, "pull_request_template")
+	for _, name := range names {
+		for _, dir := range []string{".azuredevops", ".vsts", "docs", ""} {
+			for _, ext := range []string{".md", ".txt"} {
+				if b, err := os.ReadFile(filepath.Join(root, dir, name+ext)); err == nil {
+					return strings.TrimSpace(string(b))
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// editPullRequest opens d's title, on the first line, and description in git's editor and reads
+// them back into d. It returns the file, kept so a failed create can point to what was written;
+// on an error, such as an empty file to cancel, the file is removed.
+func editPullRequest(ctx context.Context, g git.Git, d *domain.PullRequestDraft) (file string, err error) {
+	editor, err := g.Editor(ctx)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp("", "tfs-pr-*.md")
+	if err != nil {
+		return "", err
+	}
+	file = f.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(file)
+		}
+	}()
+	_, err = f.WriteString(d.Title + "\n\n" + d.Description + "\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", err
+	}
+	// The editor is a shell command, as git runs it.
+	cmd := exec.CommandContext(ctx, "sh", "-c", editor+` "$@"`, editor, file)
+	if runtime.GOOS == "windows" {
+		// shortcut: splits on spaces, so an editor path with spaces fails on Windows; parse it like a shell if that comes up.
+		fields := strings.Fields(editor)
+		cmd = exec.CommandContext(ctx, fields[0], append(fields[1:], file)...)
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err = cmd.Run(); err != nil {
+		return "", fmt.Errorf("the editor %q failed: %w", editor, err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	title, body, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	if d.Title, d.Description = strings.TrimSpace(title), strings.TrimSpace(body); d.Title == "" {
+		return "", errors.New("the editor left no title; the pull request was not created")
+	}
+	return file, nil
+}
+
 // pushRejectedWarning explains a push left out because the remote branch is ahead.
 func pushRejectedWarning(remote, branch string) string {
 	return fmt.Sprintf("did not push %s: %s/%s has commits this branch lacks, so the pull request has the remote's commits until you pull and push",
@@ -510,14 +589,14 @@ func pushRejectedWarning(remote, branch string) string {
 // submitOptions are the `pr create --submit` flags.
 type submitOptions struct {
 	target, title, description string
-	fillCommits, draft         bool
+	fillCommits, draft, editor bool
 	workItems                  []int
 	explicitWorkItems          bool // --work-item given: link workItems instead of the branch's
 	noPush                     bool
 }
 
 // submitPullRequest creates the pull request for `pr create --submit`.
-func (a *App) submitPullRequest(ctx context.Context, client *ado.Client, o submitOptions) error {
+func (a *App) submitPullRequest(ctx context.Context, client *ado.Client, o submitOptions) (err error) {
 	pc, d, warning, err := a.newPullRequest(ctx, client, git.Git{}, o.target, !o.explicitWorkItems)
 	if err != nil {
 		return err
@@ -526,10 +605,27 @@ func (a *App) submitPullRequest(ctx context.Context, client *ado.Client, o submi
 		d.Title = strings.TrimSpace(o.title)
 	}
 	d.Description = strings.TrimSpace(o.description)
+	if o.editor && d.Description == "" {
+		root, _ := pc.g.Root(ctx)
+		d.Description = pullRequestTemplate(root, d.TargetBranch)
+	}
 	if o.fillCommits {
 		if err := addCommits(ctx, pc, &d); err != nil {
 			return err
 		}
+	}
+	if o.editor {
+		file, editErr := editPullRequest(ctx, pc.g, &d)
+		if editErr != nil {
+			return editErr
+		}
+		defer func() {
+			if err == nil {
+				_ = os.Remove(file)
+			} else {
+				fmt.Fprintf(a.errOut, "The title and description you wrote are kept in %s\n", file)
+			}
+		}()
 	}
 	d.IsDraft = o.draft
 	if o.explicitWorkItems {

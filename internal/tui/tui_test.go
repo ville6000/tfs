@@ -9,6 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ville6000/tfs/internal/domain"
@@ -36,6 +37,42 @@ func typeText(t Table, s string) Table {
 		t, _ = t.Update(press(string(r)))
 	}
 	return t
+}
+
+// recorder is a screen that keeps the messages it gets.
+type recorder struct {
+	Confirm
+	got []tea.Msg
+}
+
+func (r *recorder) Update(msg tea.Msg) (Screen, tea.Cmd) {
+	r.got = append(r.got, msg)
+	return r, nil
+}
+
+// A form says "next field" without saying whose. In every form that is open, it would fill in and
+// submit those below the one the user sees.
+func TestAppMessagesForTheTop(t *testing.T) {
+	below, top := &recorder{}, &recorder{}
+	app := NewApp(below)
+	app.stack = append(app.stack, top)
+	form := huh.NewForm(huh.NewGroup(huh.NewConfirm()))
+	_, cmd := form.Update(huh.NextField())
+	filledIn := collect(cmd) // the group is done
+	if len(filledIn) == 0 {
+		t.Fatal("the form says nothing at its end")
+	}
+	msgs := append([]tea.Msg{huh.NextField(), huh.PrevField(), tea.PasteMsg{Content: "x"}, press("a")}, filledIn...)
+	for _, msg := range msgs {
+		app.Update(msg)
+	}
+	if len(top.got) != len(msgs) || len(below.got) != 0 {
+		t.Errorf("top got %T, the one below it %T", top.got, below.got)
+	}
+	app.Update(workItemChangedMsg{}) // data is for every screen
+	if len(top.got) != len(msgs)+1 || len(below.got) != 1 {
+		t.Errorf("top got %v, the one below it %v", top.got, below.got)
+	}
 }
 
 func TestTableFilter(t *testing.T) {

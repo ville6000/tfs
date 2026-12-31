@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -127,8 +126,8 @@ func (a *App) api() (*ado.Client, error) {
 	}
 	a.client = ado.New(conn.CollectionURL, conn.APIVersion, conn.PAT)
 	a.client.UserIdentity = cfg.String("userIdentity")
-	if dir, err := os.UserCacheDir(); err == nil {
-		cache := userCache{path: filepath.Join(dir, "tfs", "users.json")}
+	if path, err := cacheFile("users.json"); err == nil {
+		cache := fileCache[[]domain.User]{path}
 		a.client.LoadUsers, a.client.UpdateUsers = cache.load, cache.update
 	}
 	return a.client, nil

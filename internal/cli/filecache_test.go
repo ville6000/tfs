@@ -12,6 +12,8 @@ import (
 	"github.com/ville6000/tfs/internal/domain"
 )
 
+type userCache = fileCache[[]domain.User]
+
 func TestUserCacheLoad(t *testing.T) {
 	dir := t.TempDir()
 	if got := (userCache{path: filepath.Join(dir, "missing.json")}).load(); got != nil {

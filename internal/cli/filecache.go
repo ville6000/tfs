@@ -10,26 +10,31 @@ import (
 	"time"
 
 	"github.com/ville6000/tfs/internal/config"
-	"github.com/ville6000/tfs/internal/domain"
 )
 
-// userCache stores the identity names the ado client learns in a JSON file holding a
-// []domain.User, so mentions resolve without a lookup on later runs. App.api wires its load and
-// update methods into the client.
-type userCache struct{ path string }
+// fileCache keeps what the ado package learned from the server in a JSON file, so later runs need
+// not ask again: the names of users, and worklogs. Its load and update methods are wired into the
+// ado types that use them.
+type fileCache[T any] struct{ path string }
 
-// load returns the stored entries. A missing, unreadable or corrupt file reads as empty: the
-// cache is only a speed-up, rebuilt from the server as needed.
-func (u userCache) load() []domain.User {
-	data, err := os.ReadFile(u.path)
+// cacheFile returns the path of a file in tfs's directory for caches.
+func cacheFile(name string) (string, error) {
+	dir, err := os.UserCacheDir()
 	if err != nil {
-		return nil
+		return "", err
 	}
-	var users []domain.User
-	if json.Unmarshal(data, &users) != nil {
-		return nil
+	return filepath.Join(dir, "tfs", name), nil
+}
+
+// load returns what is stored. A missing, unreadable or corrupt file reads as empty: the cache is
+// only a speed-up, rebuilt from the server as needed.
+func (c fileCache[T]) load() T {
+	var stored, empty T
+	data, err := os.ReadFile(c.path)
+	if err != nil || json.Unmarshal(data, &stored) != nil {
+		return empty
 	}
-	return users
+	return stored
 }
 
 // Lock timing: how long update waits for another tfs process to finish its save, and the age at
@@ -39,16 +44,16 @@ const (
 	lockStale = 10 * time.Second
 )
 
-// update runs fn on the stored entries and writes its result while holding path+".lock". The
-// read, merge and write are one step: without the lock, two tfs processes could both read the
-// old file and the second rename would drop the names the first one added.
-func (u userCache) update(fn func([]domain.User) []domain.User) error {
-	unlock, err := lockFile(u.path + ".lock")
+// update runs fn on what is stored and writes its result while holding path+".lock". The read,
+// merge and write are one step: without the lock, two tfs processes could both read the old file
+// and the second rename would drop what the first one added.
+func (c fileCache[T]) update(fn func(T) T) error {
+	unlock, err := lockFile(c.path + ".lock")
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return config.WriteJSON(u.path, fn(u.load()))
+	return config.WriteJSON(c.path, fn(c.load()))
 }
 
 // lockFile takes an exclusive lock by creating path with O_EXCL, which behaves the same on every

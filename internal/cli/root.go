@@ -34,9 +34,12 @@ type App struct {
 	cfg    *config.Config
 	client *ado.Client
 
-	// askWizardScope and runWizard show the config wizard's forms; tests replace them.
-	askWizardScope func(project *bool, projectPath, globalPath string) error
-	runWizard      func(*tui.WizardValues, tui.WizardOptions) error
+	// These show the config wizard's forms; tests replace them.
+	askWizardScope     func(project *bool, projectPath, globalPath string) error
+	runWizard          func(*tui.WizardValues, tui.WizardOptions) error
+	runWorklogDefaults func(*tui.WorklogDefaultValues, []domain.WorklogType) error
+	// storeSecret stores the 7pace login; nil uses the Keychain. Tests replace it.
+	storeSecret func(account, secret string) error
 }
 
 // Execute runs the CLI and returns the process exit code.
@@ -86,7 +89,7 @@ Run 'tfs config wizard' to get started.`,
 	root.PersistentFlags().BoolVar(&a.noTUI, "no-tui", false, "print static output instead of the interactive view")
 	root.PersistentFlags().BoolVar(&a.jsonOut, "json", false, "print JSON (implies --no-tui)")
 	root.PersistentFlags().StringVarP(&a.project, "project", "p", "", "team project (default: defaultProject config, then the git remote)")
-	root.AddCommand(a.homeCmd(), a.activityCmd(), a.workItemCmd(), a.pullRequestCmd(), a.buildCmd(), a.releaseCmd(), a.boardCmd(), a.configCmd(), a.authCmd())
+	root.AddCommand(a.homeCmd(), a.activityCmd(), a.worklogCmd(), a.workItemCmd(), a.pullRequestCmd(), a.buildCmd(), a.releaseCmd(), a.boardCmd(), a.configCmd(), a.authCmd())
 	return root
 }
 
@@ -244,6 +247,7 @@ func (a *App) actions() *tui.Actions {
 		},
 		Team:      a.team,
 		PreparePR: a.preparePullRequestForTUI,
+		Worklogs:  a.worklogs(),
 	}
 }
 

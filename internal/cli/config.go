@@ -197,6 +197,10 @@ func (a *App) configUnsetCmd() *cobra.Command {
 
 func (a *App) configWizardCmd() *cobra.Command {
 	var global, project bool
+	worklogText := ""
+	if a.enabled(config.Worklogs) {
+		worklogText = ` It then asks for the types to offer first when you log time.`
+	}
 	cmd := &cobra.Command{
 		Use:   "wizard",
 		Short: "Set up the global or the repository's configuration interactively",
@@ -205,7 +209,11 @@ func (a *App) configWizardCmd() *cobra.Command {
 Inside a git repository the wizard first asks whether to configure this repository or the
 global config; --local and --global answer for it. A repository config holds only the values
 you fill in, so everything else keeps following the global config, and it can be committed to
-share the settings with everyone working on the repository. userIdentity is always global.`,
+share the settings with everyone working on the repository. userIdentity is always global.
+
+After setting up the global config, the wizard checks whether the server has 7pace Timetracker
+and saves the answer as sevenPaceUrl. Without a token, 'tfs auth login' checks once you have
+one.` + worklogText,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := a.config()
@@ -292,7 +300,16 @@ share the settings with everyone working on the repository. userIdentity is alwa
 					a.printf("Commit it to share these settings with everyone working on the repository.\n")
 				}
 			}
-			if needsToken(cfg) {
+			if !needsToken(cfg) {
+				if path == cfg.GlobalPath && config.SameCollection(cfg.String("collectionUrl"), cfg.Global.CollectionURL) {
+					client, err := a.api()
+					if err != nil {
+						return err
+					}
+					a.checkSevenPace(cmd.Context(), cfg, client)
+					return a.askWorklogDefaults(cmd.Context(), cfg)
+				}
+			} else {
 				a.printf("\nNext: create a personal access token (scopes: Work Items read & write, Code read)\nand store it in the Keychain:  tfs auth login  (or export %s=<token>)\n", config.EnvPAT)
 			}
 			return nil

@@ -22,7 +22,13 @@ const (
 	EnvAllowInsecure = "TFS_ALLOW_INSECURE"
 	EnvCollection    = "TFS_COLLECTION_URL"
 	EnvXDGConfigHome = "XDG_CONFIG_HOME"
+
+	EnvSevenPaceUser     = "TFS_7PACE_USER"
+	EnvSevenPacePassword = "TFS_7PACE_PASSWORD"
 )
+
+// NoSevenPace is the sevenPaceUrl of a server that was checked and has no 7pace Timetracker.
+const NoSevenPace = "none"
 
 // DefaultAPIVersion is the REST API version used when none is configured. 6.0 is supported by
 // Azure DevOps Server 2020 and later.
@@ -41,12 +47,16 @@ type File struct {
 	Team             string   `json:"team,omitempty"`
 	APIVersion       string   `json:"apiVersion,omitempty"`
 	UserIdentity     string   `json:"userIdentity,omitempty"`
+	SevenPaceURL     string   `json:"sevenPaceUrl,omitempty"`
 	DefaultType      string   `json:"defaultType,omitempty"`
 	BranchTemplate   string   `json:"branchTemplate,omitempty"`
 	Remote           string   `json:"remote,omitempty"`
 	RequireParentFor []string `json:"requireParentFor,omitempty"`
 	ReleasePipelines []string `json:"releasePipelines,omitempty"`
 	BuildPipelines   []string `json:"buildPipelines,omitempty"`
+	// WorklogDefaults are the default worklog types by collection (see collectionKey), so they
+	// survive a switch to another collection and back.
+	WorklogDefaults map[string]WorklogDefaults `json:"worklogDefaults,omitempty"`
 }
 
 // Config is the loaded global and project configuration.
@@ -101,14 +111,25 @@ func LoadFrom(cwd, home string, env func(string) string) (*Config, error) {
 			if err := readFile(c.ProjectPath, &c.Project); err != nil {
 				return nil, err
 			}
-			if c.Project.UserIdentity != "" {
+			for _, name := range c.Project.dropGlobalOnly() {
 				c.Warnings = append(c.Warnings, fmt.Sprintf(
-					"ignoring userIdentity in project config %s; it is user-specific and belongs in the global config", c.ProjectPath))
-				c.Project.UserIdentity = ""
+					"ignoring %s in project config %s; it is only read from the global config", name, c.ProjectPath))
 			}
 		}
 	}
 	return c, nil
+}
+
+// dropGlobalOnly removes the keys that a project file cannot set and returns their names.
+func (f *File) dropGlobalOnly() []string {
+	var names []string
+	for _, k := range Keys {
+		if k.GlobalOnly && k.get(f) != "" {
+			names = append(names, k.Name)
+			k.set(f, "")
+		}
+	}
+	return names
 }
 
 // GlobalCandidates lists global config locations in priority order.
@@ -174,7 +195,7 @@ type Value struct {
 
 // Get returns the effective value of a key.
 func (c *Config) Get(name string) (Value, error) {
-	k, err := LookupKey(name)
+	k, err := c.key(name)
 	if err != nil {
 		return Value{}, err
 	}
@@ -208,7 +229,7 @@ func (c *Config) List(name string) []string { return splitList(c.String(name)) }
 
 // TargetPath returns the file a write with the given scope would modify.
 func (c *Config) TargetPath(name string, scope Scope) (string, error) {
-	k, err := LookupKey(name)
+	k, err := c.key(name)
 	if err != nil {
 		return "", err
 	}
@@ -258,7 +279,7 @@ func (c *Config) Inherited(name string, scope Scope) (Value, error) {
 
 // file returns the key, the loaded file a write with the given scope would modify, and its path.
 func (c *Config) file(name string, scope Scope) (Key, *File, string, error) {
-	k, err := LookupKey(name)
+	k, err := c.key(name)
 	if err != nil {
 		return Key{}, nil, "", err
 	}
@@ -272,7 +293,8 @@ func (c *Config) file(name string, scope Scope) (Key, *File, string, error) {
 	return k, &c.Project, path, nil
 }
 
-// Set writes a key and returns the path written. An empty value removes the key.
+// Set writes a key and returns the path written. An empty value removes the key. The file is read
+// again first, so changes made to it since it was loaded are kept.
 func (c *Config) Set(name, value string, scope Scope) (string, error) {
 	k, f, path, err := c.file(name, scope)
 	if err != nil {
@@ -284,11 +306,39 @@ func (c *Config) Set(name, value string, scope Scope) (string, error) {
 			return "", err
 		}
 	}
+	var fresh File
+	if err := readFile(path, &fresh); err != nil {
+		return "", err
+	}
 	if f == &c.Project {
+		fresh.dropGlobalOnly()
 		c.ProjectPath = path
+	}
+	*f = fresh
+	if k.Name == "collectionUrl" && f == &c.Global && f.CollectionURL != "" && !SameCollection(f.CollectionURL, value) {
+		// The 7pace address belongs to the collection it was found for.
+		f.SevenPaceURL = ""
 	}
 	k.set(f, value)
 	return path, WriteJSON(path, f)
+}
+
+// SameCollection reports whether two collection URLs name the same collection of one server.
+func SameCollection(a, b string) bool {
+	keyA, errA := collectionKey(a)
+	keyB, errB := collectionKey(b)
+	return errA == nil && errB == nil && keyA == keyB
+}
+
+// collectionKey returns the one form of a collection URL that all ways to write it share, such
+// as https://ado.example.com/defaultcollection.
+func collectionKey(raw string) (string, error) {
+	origin, err := Origin(raw)
+	if err != nil {
+		return "", err
+	}
+	u, _ := url.Parse(strings.TrimSpace(raw)) // Origin parsed it already
+	return origin + "/" + strings.ToLower(strings.Trim(u.Path, "/")), nil
 }
 
 // Connection is everything needed to talk to the server.
@@ -340,8 +390,8 @@ func (c *Config) Connection() (Connection, error) {
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 	case "http":
-		if !c.AllowInsecure() {
-			return Connection{}, fmt.Errorf("refusing to send the personal access token over http; use https, or set %s=1 (development only)", EnvAllowInsecure)
+		if err := c.refuseHTTP(origin, "the personal access token"); err != nil {
+			return Connection{}, err
 		}
 	default:
 		return Connection{}, fmt.Errorf("unsupported collection URL scheme %q; only https is supported", u.Scheme)
@@ -377,6 +427,82 @@ func (c *Config) Connection() (Connection, error) {
 
 // AllowInsecure reports whether TFS_ALLOW_INSECURE permits sending the token over http.
 func (c *Config) AllowInsecure() bool { return truthy(c.getenv(EnvAllowInsecure)) }
+
+// refuseHTTP returns an error when secret would be sent to an http origin that isn't allowed.
+func (c *Config) refuseHTTP(origin, secret string) error {
+	if strings.HasPrefix(origin, "http://") && !c.AllowInsecure() {
+		return fmt.Errorf("refusing to send %s over http; use https, or set %s=1 (development only)", secret, EnvAllowInsecure)
+	}
+	return nil
+}
+
+// SevenPaceLogin is the Windows account used for 7pace, which does not accept the personal
+// access token. User is DOMAIN\name or name@domain.
+type SevenPaceLogin struct {
+	User     string
+	Password string
+}
+
+// Secret returns the login as the one text that is stored in the Keychain.
+func (l SevenPaceLogin) Secret() string { return l.User + "\n" + l.Password }
+
+// SevenPaceAccount validates a 7pace address and returns its origin and the Keychain account its
+// login is stored under. That is never the account of the personal access token, even when both
+// services share an origin.
+func (c *Config) SevenPaceAccount(address string) (origin, account string, err error) {
+	if err := validateSevenPaceURL(address); err != nil {
+		return "", "", err
+	}
+	if origin, err = Origin(address); err != nil {
+		return "", "", err
+	}
+	if err := c.refuseHTTP(origin, "the 7pace password"); err != nil {
+		return "", "", err
+	}
+	return origin, "7pace:" + origin, nil
+}
+
+// SevenPaceLogin returns the login for the 7pace address, from TFS_7PACE_USER and
+// TFS_7PACE_PASSWORD or else from the one stored for the address's origin. The variables are not
+// bound to a server; that is safe because sevenPaceUrl is never read from a repository.
+func (c *Config) SevenPaceLogin(address string) (SevenPaceLogin, error) {
+	origin, account, err := c.SevenPaceAccount(address)
+	if err != nil {
+		return SevenPaceLogin{}, err
+	}
+	login := SevenPaceLogin{User: strings.TrimSpace(c.getenv(EnvSevenPaceUser)), Password: c.getenv(EnvSevenPacePassword)}
+	if (login.User == "") != (login.Password == "") {
+		return SevenPaceLogin{}, fmt.Errorf("set both %s and %s, or neither", EnvSevenPaceUser, EnvSevenPacePassword)
+	}
+	if login.User != "" {
+		return login, nil
+	}
+	if c.Token != nil {
+		stored, err := c.Token(account)
+		switch {
+		case err == nil:
+			login.User, login.Password, _ = strings.Cut(stored, "\n")
+		case !errors.Is(err, keychain.ErrNotFound) && !errors.Is(err, keychain.ErrUnsupported):
+			return SevenPaceLogin{}, fmt.Errorf("could not read the 7pace login for %s: %w", origin, err)
+		}
+	}
+	if login.User == "" || login.Password == "" {
+		return SevenPaceLogin{}, fmt.Errorf("no 7pace login for %s; run `tfs auth login --7pace`, or set the %s and %s environment variables",
+			origin, EnvSevenPaceUser, EnvSevenPacePassword)
+	}
+	return login, nil
+}
+
+// validateSevenPaceURL checks that v is a 7pace REST address, such as
+// https://ado.example.com:8090/api/DefaultCollection/rest.
+func validateSevenPaceURL(v string) error {
+	u, err := url.Parse(strings.TrimSpace(v))
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/rest") {
+		return errors.New("the 7pace address must be an https URL ending in /rest, e.g. https://ado.example.com:8090/api/DefaultCollection/rest")
+	}
+	return nil
+}
 
 func (c *Config) getenv(k string) string {
 	if c.env == nil {

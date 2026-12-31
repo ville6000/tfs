@@ -15,10 +15,15 @@ import (
 	"github.com/ville6000/tfs/internal/ui"
 )
 
-func keysHelp() string {
+// keys returns the configuration keys except those of features that are off.
+func (a *App) keys() []config.Key {
+	return slices.DeleteFunc(slices.Clone(config.Keys), func(k config.Key) bool { return !a.enabled(k.Feature) })
+}
+
+func (a *App) keysHelp() string {
 	var b strings.Builder
 	b.WriteString("Keys:\n")
-	for _, k := range config.Keys {
+	for _, k := range a.keys() {
 		def := ""
 		if k.Default != "" {
 			def = " (default " + k.Default + ")"
@@ -27,7 +32,7 @@ func keysHelp() string {
 		if k.GlobalOnly {
 			scope = " [global only]"
 		}
-		fmt.Fprintf(&b, "  %-17s %s%s%s\n", k.Name, k.Description, def, scope)
+		fmt.Fprintf(&b, "  %-18s %s%s%s\n", k.Name, k.Description, def, scope)
 	}
 	return b.String()
 }
@@ -44,7 +49,7 @@ root) is merged over it field by field; writes go there by default (use --global
 The personal access token is never written to these files: store it in the macOS Keychain
 with 'tfs auth login', or set the TFS_PAT environment variable.
 
-` + keysHelp(),
+` + a.keysHelp(),
 	}
 	cmd.AddCommand(a.configListCmd(), a.configGetCmd(), a.configSetCmd(), a.configUnsetCmd(), a.configWizardCmd())
 	return cmd
@@ -79,13 +84,13 @@ func (a *App) configListCmd() *cobra.Command {
 			}
 			if a.jsonOut {
 				m := map[string]config.Value{}
-				for _, k := range config.Keys {
+				for _, k := range a.keys() {
 					m[k.Name], _ = cfg.Get(k.Name)
 				}
 				return output.JSON(a.out, m)
 			}
 			rows := [][]output.Cell{}
-			for _, k := range config.Keys {
+			for _, k := range a.keys() {
 				v, _ := cfg.Get(k.Name)
 				rows = append(rows, []output.Cell{{Text: k.Name, Style: ui.Bold}, {Text: ui.OrDash(v.Value)}, {Text: v.Source, Style: ui.Muted}})
 			}

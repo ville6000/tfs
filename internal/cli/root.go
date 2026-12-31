@@ -91,19 +91,43 @@ Run 'tfs config wizard' to get started.`,
 }
 
 func (a *App) config() (*config.Config, error) {
-	if a.cfg != nil {
-		return a.cfg, nil
-	}
-	cfg, err := config.Load()
+	cfg, err := a.loadConfig()
 	if err != nil {
 		return nil, err
 	}
-	for _, w := range cfg.Warnings {
-		fmt.Fprintln(a.errOut, "warning:", w)
+	if len(cfg.Warnings) > 0 { // interactive views call this in the background, so write only once
+		for _, w := range cfg.Warnings {
+			fmt.Fprintln(a.errOut, "warning:", w)
+		}
+		cfg.Warnings = nil
 	}
-	a.cfg = cfg
 	return cfg, nil
 }
+
+// loadConfig is config without printing the warnings, for use before a command runs.
+func (a *App) loadConfig() (*config.Config, error) {
+	if a.cfg == nil {
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		a.cfg = cfg
+	}
+	return a.cfg, nil
+}
+
+// require returns an error that says how to turn the feature on when it is off. Everything is
+// off while the configuration cannot be read.
+func (a *App) require(f config.Feature) error {
+	cfg, err := a.loadConfig()
+	if err != nil {
+		return err
+	}
+	return cfg.Require(f)
+}
+
+// enabled reports whether the feature is on, and so may be shown.
+func (a *App) enabled(f config.Feature) bool { return f == "" || a.require(f) == nil }
 
 func (a *App) api() (*ado.Client, error) {
 	if a.client != nil {

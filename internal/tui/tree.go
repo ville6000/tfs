@@ -166,8 +166,8 @@ func (t *TreeView) SetSize(w, h int) {
 }
 
 func (t *TreeView) Help() []key.Binding {
-	return []key.Binding{keyEnter, keyNewChild, keyMoveUp, keyMoveDown, keyOpen, keyCollapse, keyExpand, keyToggle, keyState, keyAssign, keyBranch, keyWorktree,
-		keyCopy, keyExpandAll, keyCollapseAll, keyRefresh, keyUp, keyDown, keyPgUp, keyPgDown}
+	return slices.Concat([]key.Binding{keyEnter, keyNewChild, keyMoveUp, keyMoveDown, keyOpen, keyCollapse, keyExpand, keyToggle, keyState, keyAssign, keyBranch, keyWorktree},
+		t.act.worklogKeys(keyLogTime), []key.Binding{keyCopy, keyExpandAll, keyCollapseAll, keyRefresh, keyUp, keyDown, keyPgUp, keyPgDown})
 }
 
 func (t *TreeView) selected() (domain.WorkItem, bool) {
@@ -420,6 +420,8 @@ func (t *TreeView) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			return t, t.act.branch(w)
 		case key.Matches(msg, keyWorktree):
 			return t, t.act.worktree(w)
+		case key.Matches(msg, keyLogTime):
+			return t, t.act.logTimeOn(w)
 		}
 		t.clamp()
 	}

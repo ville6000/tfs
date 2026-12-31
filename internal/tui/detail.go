@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/viewport"
@@ -64,7 +65,8 @@ func (d *WorkItemDetail) SetSize(w, h int) {
 }
 
 func (d *WorkItemDetail) Help() []key.Binding {
-	return []key.Binding{keyOpen, keyComment, keyNewChild, keyState, keyAssign, keyBranch, keyWorktree, keyParent, keyCopy, keyRefresh, keyUp, keyDown}
+	return slices.Concat([]key.Binding{keyOpen, keyComment, keyNewChild, keyState, keyAssign, keyBranch, keyWorktree}, d.act.worklogKeys(keyLogTime),
+		[]key.Binding{keyParent, keyCopy, keyRefresh, keyUp, keyDown})
 }
 
 func (d *WorkItemDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
@@ -113,6 +115,8 @@ func (d *WorkItemDetail) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			return d, d.act.branch(w)
 		case key.Matches(msg, keyWorktree):
 			return d, d.act.worktree(w)
+		case key.Matches(msg, keyLogTime):
+			return d, d.act.logTimeOn(w)
 		case key.Matches(msg, keyRefresh):
 			return d, d.reload()
 		case key.Matches(msg, keyParent):

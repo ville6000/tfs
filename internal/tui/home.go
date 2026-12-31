@@ -288,7 +288,9 @@ func (h *Home) Help() []key.Binding {
 		keys = append(keys, keyApprove, keyReject)
 	case domain.WorkItem:
 		keys = append(keys, keyState, keyBranch, keyWorktree, keyComment)
+		keys = append(keys, h.act.worklogKeys(keyLogTime)...)
 	}
+	keys = append(keys, h.act.worklogKeys(keyWorklogs)...)
 	return append(keys, keyCopy, keyRefresh, keyNextSection, keyPrevSection, keyUp, keyDown, keyTop, keyBottom)
 }
 
@@ -328,6 +330,8 @@ func (h *Home) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case key.Matches(msg, keyRefresh):
 		return h.reload()
+	case key.Matches(msg, keyWorklogs):
+		return h.act.worklogsScreen()
 	case h.navigate(msg):
 		return nil
 	}
@@ -384,6 +388,8 @@ func (h *Home) action(msg tea.KeyPressMsg) tea.Cmd {
 			return h.act.worktree(e)
 		case key.Matches(msg, keyComment):
 			return h.act.comment(e.ID)
+		case key.Matches(msg, keyLogTime):
+			return h.act.logTimeOn(e)
 		}
 	}
 	return nil

@@ -3,12 +3,14 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ville6000/tfs/internal/domain"
@@ -24,6 +26,20 @@ func press(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyLeft}
 	case "right":
 		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "down":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "pgup":
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "ctrl+f":
+		return tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl}
 	case "ctrl+s":
 		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 	}
@@ -36,6 +52,63 @@ func typeText(t Table, s string) Table {
 		t, _ = t.Update(press(string(r)))
 	}
 	return t
+}
+
+// recorder is a screen that keeps the messages it gets.
+type recorder struct {
+	Confirm
+	got []tea.Msg
+}
+
+func (r *recorder) Update(msg tea.Msg) (Screen, tea.Cmd) {
+	r.got = append(r.got, msg)
+	return r, nil
+}
+
+// A form says "next field" without saying whose. In every form that is open, it would fill in and
+// submit those below the one the user sees.
+func TestAppMessagesForTheTop(t *testing.T) {
+	below, top := &recorder{}, &recorder{}
+	app := NewApp(below)
+	app.stack = append(app.stack, top)
+	form := huh.NewForm(huh.NewGroup(huh.NewConfirm()))
+	_, cmd := form.Update(huh.NextField())
+	filledIn := collect(cmd) // the group is done
+	if len(filledIn) == 0 {
+		t.Fatal("the form says nothing at its end")
+	}
+	msgs := append([]tea.Msg{huh.NextField(), huh.PrevField(), tea.PasteMsg{Content: "x"}, press("a")}, filledIn...)
+	for _, msg := range msgs {
+		app.Update(msg)
+	}
+	if len(top.got) != len(msgs) || len(below.got) != 0 {
+		t.Errorf("top got %T, the one below it %T", top.got, below.got)
+	}
+	app.Update(workItemChangedMsg{}) // data is for every screen
+	if len(top.got) != len(msgs)+1 || len(below.got) != 1 {
+		t.Errorf("top got %v, the one below it %v", top.got, below.got)
+	}
+}
+
+func TestTableMovesWhileFiltering(t *testing.T) {
+	tb := NewTable([]Column{{Title: "TITLE", Flex: true}})
+	tb.SetSize(60, 12) // ten rows, below the header and above the footer
+	rows := make([]Row, 25)
+	for i := range rows {
+		rows[i] = Row{Key: i + 1, Cells: []string{"row"}}
+	}
+	tb.SetRows(rows)
+	tb, _ = tb.Update(press("/"))
+	tb = typeText(tb, "row")
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"pgdown", 11}, {"down", 12}, {"pgdown", 22}, {"pgdown", 25}, {"pgup", 15}, {"up", 14}, {"pgup", 4}, {"pgup", 1}} {
+		tb, _ = tb.Update(press(step.key))
+		if r, _ := tb.Selected(); r.Key != step.want || !tb.Filtering() || tb.filter.Value() != "row" {
+			t.Errorf("%s: on row %d, want %d; filtering %v for %q", step.key, r.Key, step.want, tb.Filtering(), tb.filter.Value())
+		}
+	}
 }
 
 func TestTableFilter(t *testing.T) {
@@ -58,6 +131,16 @@ func TestTableFilter(t *testing.T) {
 	if tb.Filtering() {
 		t.Error("enter should leave filter input")
 	}
+	tb, _ = tb.Update(tea.PasteMsg{Content: "x"}) // the filter does not have the keyboard
+	if len(tb.rows) != 1 {
+		t.Errorf("paste outside of the filter: rows = %+v", tb.rows)
+	}
+	tb, _ = tb.Update(press("esc"))
+	tb, _ = tb.Update(press("/"))
+	tb, _ = tb.Update(tea.PasteMsg{Content: "billing\n"})
+	if len(tb.rows) != 1 || tb.rows[0].Key != 2 {
+		t.Errorf("paste: rows = %+v", tb.rows)
+	}
 	tb, _ = tb.Update(press("esc"))
 	if len(tb.rows) != 3 {
 		t.Errorf("esc should clear the filter: %d rows", len(tb.rows))
@@ -74,6 +157,69 @@ func TestTableFilter(t *testing.T) {
 	view := ansi.Strip(tb.View())
 	if !strings.Contains(view, "TITLE") || !strings.Contains(view, "1/2") {
 		t.Errorf("view:\n%s", view)
+	}
+}
+
+func TestTableFuzzyFilter(t *testing.T) {
+	rows := []Row{
+		{Key: 1, Cells: []string{"8009"}, Search: "8009 Release train Went through the steps with the team, then planned the next ones and wrote a page about it"},
+		{Key: 2, Cells: []string{"42"}, Search: "42 Status page Fixed the layout"},
+		{Key: 3, Cells: []string{"7"}, Search: "7 Daily Stand-up"},
+		{Key: 4, Cells: []string{"80"}, Search: "80 Planning meeting for item 8009"},
+		{Key: 5, Cells: []string{"5"}, Search: "5 Development of the api, in a library"},
+	}
+	filter := func(text string, fuzzy bool) (Table, []int) {
+		tb := NewTable([]Column{{Title: "ID"}})
+		if fuzzy {
+			tb.SetFuzzy()
+		}
+		tb.SetSize(60, 10)
+		tb.SetRows(rows)
+		tb, _ = tb.Update(press("G"))
+		tb, _ = tb.Update(press("/"))
+		tb = typeText(tb, text)
+		var keys []int
+		for _, r := range tb.rows {
+			keys = append(keys, r.Key)
+		}
+		return tb, keys
+	}
+	for _, tc := range []struct {
+		text  string
+		exact []int
+		fuzzy []int
+	}{
+		{"8009", []int{1, 4}, []int{1, 4}},
+		{"stpg", nil, []int{2}},                          // but not the long text of 1, which has the letters too
+		{"daily", []int{3}, []int{3}},                    // 5 has the letters, far apart
+		{"page status", []int{2}, []int{2}},              // in any order
+		{"pge fixed", nil, []int{2}},                     // each word on its own
+		{"mting", nil, []int{4}},                         // a letter left out
+		{"plan", []int{1, 4}, []int{1, 4}},               // as typed: the order of the list
+		{"zz", nil, nil},                                 //
+		{"", []int{1, 2, 3, 4, 5}, []int{1, 2, 3, 4, 5}}, // everything
+	} {
+		if _, got := filter(tc.text, false); !slices.Equal(got, tc.exact) {
+			t.Errorf("%q finds %v, want %v", tc.text, got, tc.exact)
+		}
+		tb, got := filter(tc.text, true)
+		if !slices.Equal(got, tc.fuzzy) {
+			t.Errorf("%q finds %v with fuzzy, want %v", tc.text, got, tc.fuzzy)
+		}
+		if r, ok := tb.Selected(); ok && tc.text != "" && r.Key != tc.fuzzy[0] {
+			t.Errorf("%q selects %d, want the best match", tc.text, r.Key)
+		}
+		if tb, _ = tb.Update(press("esc")); len(tb.rows) != len(rows) || tb.rows[0].Key != 1 {
+			t.Errorf("clearing %q does not bring the list back", tc.text)
+		}
+	}
+	// What is written as typed comes before what is only similar.
+	tb := NewTable([]Column{{Title: "T"}})
+	tb.SetFuzzy()
+	tb.SetRows([]Row{{Key: 1, Cells: []string{"dev-op"}}, {Key: 2, Cells: []string{"d.o.p"}}, {Key: 3, Cells: []string{"a very long text about a dop in it"}}})
+	tb, _ = tb.Update(press("/"))
+	if tb = typeText(tb, "dop"); len(tb.rows) != 3 || tb.rows[0].Key != 3 {
+		t.Errorf("rows = %+v", tb.rows)
 	}
 }
 

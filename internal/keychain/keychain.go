@@ -1,6 +1,7 @@
 // Package keychain stores personal access tokens in the macOS login Keychain, one item per
-// server origin. Items are created by tfs itself, so the Keychain trusts only the tfs binary
-// that stored them: other programs (including /usr/bin/security) get an approval prompt.
+// server origin, and the 7pace login under an account name of its own (see
+// config.SevenPaceAccount). Items are created by tfs itself, so the Keychain trusts only the tfs
+// binary that stored them: other programs (including /usr/bin/security) get an approval prompt.
 package keychain
 
 import (
@@ -41,7 +42,7 @@ func Set(origin, token string) error {
 	replaced := err == nil
 	if err := add(origin, token); err != nil {
 		if replaced {
-			return fmt.Errorf("%w; the token stored before was removed, run `tfs auth login` again", err)
+			return fmt.Errorf("%w; the one stored before was removed, so store it again", err)
 		}
 		return err
 	}

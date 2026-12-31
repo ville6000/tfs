@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -35,9 +34,12 @@ type App struct {
 	cfg    *config.Config
 	client *ado.Client
 
-	// askWizardScope and runWizard show the config wizard's forms; tests replace them.
-	askWizardScope func(project *bool, projectPath, globalPath string) error
-	runWizard      func(*tui.WizardValues, tui.WizardOptions) error
+	// These show the config wizard's forms; tests replace them.
+	askWizardScope     func(project *bool, projectPath, globalPath string) error
+	runWizard          func(*tui.WizardValues, tui.WizardOptions) error
+	runWorklogDefaults func(*tui.WorklogDefaultValues, []domain.WorklogType) error
+	// storeSecret stores the 7pace login; nil uses the Keychain. Tests replace it.
+	storeSecret func(account, secret string) error
 }
 
 // Execute runs the CLI and returns the process exit code.
@@ -87,24 +89,48 @@ Run 'tfs config wizard' to get started.`,
 	root.PersistentFlags().BoolVar(&a.noTUI, "no-tui", false, "print static output instead of the interactive view")
 	root.PersistentFlags().BoolVar(&a.jsonOut, "json", false, "print JSON (implies --no-tui)")
 	root.PersistentFlags().StringVarP(&a.project, "project", "p", "", "team project (default: defaultProject config, then the git remote)")
-	root.AddCommand(a.homeCmd(), a.activityCmd(), a.workItemCmd(), a.pullRequestCmd(), a.buildCmd(), a.releaseCmd(), a.boardCmd(), a.configCmd(), a.authCmd())
+	root.AddCommand(a.homeCmd(), a.activityCmd(), a.worklogCmd(), a.workItemCmd(), a.pullRequestCmd(), a.buildCmd(), a.releaseCmd(), a.boardCmd(), a.configCmd(), a.authCmd())
 	return root
 }
 
 func (a *App) config() (*config.Config, error) {
-	if a.cfg != nil {
-		return a.cfg, nil
-	}
-	cfg, err := config.Load()
+	cfg, err := a.loadConfig()
 	if err != nil {
 		return nil, err
 	}
-	for _, w := range cfg.Warnings {
-		fmt.Fprintln(a.errOut, "warning:", w)
+	if len(cfg.Warnings) > 0 { // interactive views call this in the background, so write only once
+		for _, w := range cfg.Warnings {
+			fmt.Fprintln(a.errOut, "warning:", w)
+		}
+		cfg.Warnings = nil
 	}
-	a.cfg = cfg
 	return cfg, nil
 }
+
+// loadConfig is config without printing the warnings, for use before a command runs.
+func (a *App) loadConfig() (*config.Config, error) {
+	if a.cfg == nil {
+		cfg, err := config.Load()
+		if err != nil {
+			return nil, err
+		}
+		a.cfg = cfg
+	}
+	return a.cfg, nil
+}
+
+// require returns an error that says how to turn the feature on when it is off. Everything is
+// off while the configuration cannot be read.
+func (a *App) require(f config.Feature) error {
+	cfg, err := a.loadConfig()
+	if err != nil {
+		return err
+	}
+	return cfg.Require(f)
+}
+
+// enabled reports whether the feature is on, and so may be shown.
+func (a *App) enabled(f config.Feature) bool { return f == "" || a.require(f) == nil }
 
 func (a *App) api() (*ado.Client, error) {
 	if a.client != nil {
@@ -127,8 +153,8 @@ func (a *App) api() (*ado.Client, error) {
 	}
 	a.client = ado.New(conn.CollectionURL, conn.APIVersion, conn.PAT)
 	a.client.UserIdentity = cfg.String("userIdentity")
-	if dir, err := os.UserCacheDir(); err == nil {
-		cache := userCache{path: filepath.Join(dir, "tfs", "users.json")}
+	if path, err := cacheFile("users.json"); err == nil {
+		cache := fileCache[[]domain.User]{path}
 		a.client.LoadUsers, a.client.UpdateUsers = cache.load, cache.update
 	}
 	return a.client, nil
@@ -221,6 +247,7 @@ func (a *App) actions() *tui.Actions {
 		},
 		Team:      a.team,
 		PreparePR: a.preparePullRequestForTUI,
+		Worklogs:  a.worklogs(),
 	}
 }
 

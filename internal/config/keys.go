@@ -12,7 +12,9 @@ type Key struct {
 	Default     string
 	// GlobalOnly keys are user-specific and never read from or written to a project file.
 	GlobalOnly bool
-	Validate   func(string) error
+	// Feature is the feature the key is about; it cannot be used while that is off.
+	Feature  Feature
+	Validate func(string) error
 
 	get func(*File) string
 	set func(*File, string)
@@ -45,6 +47,39 @@ var Keys = []Key{
 		Name: "userIdentity", Description: "Identity '@me' resolves to (skips the server lookup)", GlobalOnly: true,
 		get: func(f *File) string { return f.UserIdentity },
 		set: func(f *File, v string) { f.UserIdentity = v },
+	},
+	{
+		Name: "sevenPaceUrl", Description: "7pace Timetracker address `worklog` uses, or 'none' when the server has no 7pace; `config wizard` finds it", GlobalOnly: true,
+		Validate: func(v string) error {
+			if v == NoSevenPace {
+				return nil
+			}
+			return validateSevenPaceURL(v)
+		},
+		get: func(f *File) string { return f.SevenPaceURL },
+		set: func(f *File, v string) { f.SevenPaceURL = v },
+	},
+	{
+		Name: "defaultWorklogType", Description: "Type `worklog` offers first, such as Development; kept per collection", GlobalOnly: true, Feature: Worklogs,
+		get: func(f *File) string { return f.worklogDefaults().Type },
+		set: func(f *File, v string) {
+			d := f.worklogDefaults()
+			d.Type = v
+			f.setWorklogDefaults(d)
+		},
+	},
+	{
+		Name: "worklogItemTypes", Description: "Types `worklog` offers first for single work items, such as '1234=Meeting, 5678=Support'; kept per collection", GlobalOnly: true, Feature: Worklogs,
+		Validate: func(v string) error {
+			_, err := ParseItemTypes(v)
+			return err
+		},
+		get: func(f *File) string { return FormatItemTypes(f.worklogDefaults().Items) },
+		set: func(f *File, v string) {
+			d := f.worklogDefaults()
+			d.Items, _ = ParseItemTypes(v) // validated before
+			f.setWorklogDefaults(d)
+		},
 	},
 	{
 		Name: "defaultType", Description: "Work item type for `wi create` when --type is omitted", Default: "Task",
@@ -84,16 +119,18 @@ var Keys = []Key{
 	},
 }
 
-// LookupKey finds a key by name (case-insensitive).
-func LookupKey(name string) (Key, error) {
+// key finds a key by name (case-insensitive). The key of a feature that is off is an error.
+func (c *Config) key(name string) (Key, error) {
 	for _, k := range Keys {
 		if strings.EqualFold(k.Name, name) {
-			return k, nil
+			return k, c.Require(k.Feature)
 		}
 	}
-	names := make([]string, len(Keys))
-	for i, k := range Keys {
-		names[i] = k.Name
+	var names []string
+	for _, k := range Keys {
+		if c.Enabled(k.Feature) {
+			names = append(names, k.Name)
+		}
 	}
 	return Key{}, fmt.Errorf("unknown config key %q (valid: %s)", name, strings.Join(names, ", "))
 }

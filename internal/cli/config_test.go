@@ -2,6 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +45,76 @@ func readJSON(t *testing.T, path string) string {
 	return strings.Join(strings.Fields(string(b)), "")
 }
 
+// The wizard checks the server for 7pace after setting up the global config, and saves only an
+// answer it is sure of.
+func TestConfigWizardChecksSevenPace(t *testing.T) {
+	const manual = "https://time.example.com/api/Col/rest"
+	for _, tc := range []struct {
+		name, before string
+		extension    string // the one the server lists
+		status       int
+		args         []string
+		after        string // SERVER stands for the server's address
+		errOut       string
+		checks       int
+	}{
+		{name: "found", extension: "TimetrackerOnPremises", status: 200, after: "SERVER/api/Col/rest", errOut: "Found 7pace at SERVER/api/Col/rest", checks: 1},
+		{name: "not installed", extension: "boards", status: 200, after: "none", errOut: "The server has no 7pace", checks: 1},
+		{name: "installed since", before: "none", extension: "TimetrackerOnPremises", status: 200, after: "SERVER/api/Col/rest", checks: 1},
+		{name: "could not tell", status: 403, errOut: "warning: could not check whether the server has 7pace", checks: 1},
+		{name: "could not tell again", before: "none", status: 500, after: "none", errOut: "warning: could not check", checks: 1},
+		{name: "set by hand", before: manual, extension: "boards", status: 200, after: manual},
+		{name: "repository config", extension: "TimetrackerOnPremises", status: 200, args: []string{"--local"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checks := 0
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/Col/rest/activityTypes" {
+					_, _ = io.WriteString(w, `{"data":{}}`)
+					return
+				}
+				checks++
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"value":[{"extensionId":"`+tc.extension+`","baseUri":"`+srv.URL+`"}]}`)
+			}))
+			defer srv.Close()
+			sevenPaceEnv(t, srv.URL, tc.before)
+			args := []string{"config", "wizard", "--global"}
+			if tc.args != nil {
+				if err := os.Mkdir(".git", 0o755); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args[:2], tc.args...)
+			}
+			var out, errOut bytes.Buffer
+			app := &App{out: &out, errOut: &errOut, runWizard: func(v *tui.WizardValues, _ tui.WizardOptions) error {
+				v.DefaultProject = "P"
+				return nil
+			}}
+			root := app.rootCmd("test")
+			root.SetArgs(args)
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			server := func(s string) string { return strings.ReplaceAll(s, "SERVER", srv.URL) }
+			if !strings.Contains(errOut.String(), server(tc.errOut)) || checks != tc.checks {
+				t.Errorf("%d checks, want %d; stderr %q, want %q", checks, tc.checks, errOut.String(), server(tc.errOut))
+			}
+			got, _, err := runCLIWith(t, nil, "config", "get", "sevenPaceUrl")
+			if err != nil || strings.TrimSpace(got) != server(tc.after) {
+				t.Errorf("sevenPaceUrl = %q, %v; want %q", got, err, server(tc.after))
+			}
+		})
+	}
+}
+
 func TestConfigWizardProjectOverride(t *testing.T) {
+	// The server is not asked about 7pace successfully, so the wizard saves nothing about it.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	collection := srv.URL + "/Col"
+	t.Setenv("TFS_ALLOW_INSECURE", "1")
 	home, repo := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -55,7 +127,7 @@ func TestConfigWizardProjectOverride(t *testing.T) {
 	t.Chdir(repo)
 	globalPath := filepath.Join(home, ".config", "tfs", "config.json")
 	projectPath := filepath.Join(repo, ".config", "tfs.json")
-	global := `{"collectionUrl":"https://ado.example.com/Col","defaultProject":"Global","apiVersion":"6.0"}`
+	global := `{"collectionUrl":"` + collection + `","defaultProject":"Global","apiVersion":"6.0"}`
 
 	// First run inside the repository, before any project config: set up the global config.
 	out, err := wizardRun(t, func(project *bool) error {
@@ -67,7 +139,7 @@ func TestConfigWizardProjectOverride(t *testing.T) {
 		if opts.Project || opts.Path != globalPath || opts.Fallback.APIVersion != "6.0" || v.APIVersion != "" {
 			t.Errorf("global form = %+v, %+v", v, opts)
 		}
-		v.CollectionURL, v.DefaultProject, v.APIVersion = "https://ado.example.com/Col", "Global", " 6.0 "
+		v.CollectionURL, v.DefaultProject, v.APIVersion = collection, "Global", " 6.0 "
 	})
 	if err != nil || !strings.Contains(out, "Saved "+globalPath) {
 		t.Fatalf("global run: %v\n%s", err, out)
@@ -86,7 +158,7 @@ func TestConfigWizardProjectOverride(t *testing.T) {
 		if !opts.Project || opts.Path != projectPath || *v != (tui.WizardValues{UserIdentity: v.UserIdentity}) {
 			t.Errorf("project form = %+v, %+v", v, opts)
 		}
-		if f := opts.Fallback; f.CollectionURL != "https://ado.example.com/Col" || f.DefaultProject != "Global" || f.BranchTemplate != "feature/{id}-{slug}" {
+		if f := opts.Fallback; f.CollectionURL != collection || f.DefaultProject != "Global" || f.BranchTemplate != "feature/{id}-{slug}" {
 			t.Errorf("fallbacks = %+v", f)
 		}
 		v.DefaultProject = "Repo"

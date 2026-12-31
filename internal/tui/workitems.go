@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"charm.land/bubbles/v2/key"
@@ -88,7 +89,8 @@ func (l *WorkItemList) Help() []key.Binding {
 	if l.Picked != nil {
 		return append([]key.Binding{keyPick}, l.table.Help()[:3]...)
 	}
-	return append([]key.Binding{keyEnter, keyOpen, keyState, keyAssign, keyBranch, keyWorktree, keyComment, keyCopy, keyRefresh}, l.table.Help()...)
+	return slices.Concat([]key.Binding{keyEnter, keyOpen, keyState, keyAssign, keyBranch, keyWorktree, keyComment}, l.act.worklogKeys(keyLogTime),
+		[]key.Binding{keyCopy, keyRefresh}, l.table.Help())
 }
 
 func (l *WorkItemList) selected() (domain.WorkItem, bool) {
@@ -158,6 +160,8 @@ func (l *WorkItemList) Update(msg tea.Msg) (Screen, tea.Cmd) {
 			return l, l.act.worktree(w)
 		case key.Matches(msg, keyComment):
 			return l, l.act.comment(w.ID)
+		case key.Matches(msg, keyLogTime):
+			return l, l.act.logTimeOn(w)
 		}
 	}
 	var cmd tea.Cmd

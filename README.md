@@ -24,6 +24,8 @@ enter details • o open in browser • s set state • a assign to me • w wor
   requests, builds and user stories are doing.
 - **Activity** — what you did on a day or over a few days: the work items you changed and how
   (created, Active → Resolved, commented, …), your pull requests created or closed, and your builds.
+- **Working hours** — log, search, change and remove your time in 7pace Timetracker, by type of
+  work, on servers that have it.
 - **Work items** — list, filter, show (description, repro steps, acceptance criteria, comments
   rendered as Markdown), create, update state/title/assignee/description/acceptance criteria/repro
   steps, comment, open in the browser.
@@ -125,6 +127,22 @@ PR list (`n`) needs a credential helper or an ssh agent.
 The token is sent with HTTP Basic auth, so `tfs` refuses plain `http://` collection URLs. For a
 local test server set `TFS_ALLOW_INSECURE=1`.
 
+### 7pace login
+
+7pace Timetracker does not accept the personal access token. `tfs worklog` signs in to it with
+your Windows account instead (NTLM), which on macOS is stored in the Keychain too:
+
+```bash
+tfs auth login --7pace                          # prompts for the user and password (hidden)
+tfs auth login --7pace --user 'DOMAIN\name'     # the password can be piped in, like the token
+tfs auth logout --7pace
+```
+
+The login is checked once before it is stored, for that 7pace server only, and `tfs` never tries a
+rejected password again by itself: repeated wrong passwords can lock a Windows account. When your
+password changes, store it again. Elsewhere, or in CI, set `TFS_7PACE_USER` and
+`TFS_7PACE_PASSWORD`, which take precedence over the Keychain.
+
 ## Commands
 
 Run `tfs <command> --help` for every flag.
@@ -181,6 +199,72 @@ to the next section.
 Reviews you voted on and commits are not included. tfs reads the history of the 200 work items
 you changed that changed most recently, and your newest 200 pull requests, and says when that
 may have left something out.
+
+### Working hours
+
+```bash
+tfs worklog                                  # this week's worklogs, to search and change
+tfs worklog add 1234 1h30m -t development -m "Status page"
+tfs worklog add 0:45 -t code-review          # on the work item in the branch name
+tfs worklog add 1234 30m -t meeting --date yesterday --at 09:30
+tfs worklog list                             # what you logged today, with the total
+tfs worklog list --since 2026-12-07 --until 2026-12-11
+tfs worklog types                            # the types your server has
+tfs worklog delete <worklog-id>              # asks first; --yes to skip
+```
+
+Logs your hours in [7pace Timetracker](https://www.7pace.com), on servers that have it; see
+[7pace login](#7pace-login). `tfs auth login` and `tfs config wizard --global` check whether your
+server does and save the answer as `sevenPaceUrl`. Until an address is saved there, the command,
+its keys and its settings are not shown anywhere.
+
+A length is like `45m`, `1h30m`, `1.5h` or `1:30`. Time logged for today ended just now, and time
+logged for another day started at 12:00, unless `--at` says when it started. In a terminal, leave
+out `--type` to pick one from a list.
+
+When the server does not answer, the time may have been logged anyway. `tfs` does not try again;
+look at `tfs worklog list` first.
+
+`tfs worklog` on its own opens your worklogs in a terminal, and prints today's elsewhere. `T` on
+the home screen opens them too, and `t` on a work item in any list, the tree or its details logs
+time on it.
+
+| Key           | Action                                                                        |
+|---------------|-------------------------------------------------------------------------------|
+| `/`           | search by work item number, title and description; the best match comes first |
+| `f`           | timeframe: today, yesterday, or this or last week, month or year              |
+| `p`           | show one project                                                              |
+| `n`           | log time, step by step; the first step is a list of work items to search      |
+| `d`           | duplicate: log time like the selected worklog, for today unless you change it |
+| `e`, `enter`  | change the length, type and description                                       |
+| `x`           | delete, after asking                                                          |
+| `m` / `M`     | default type of the selected work item / of the collection                    |
+| `r`           | read the worklogs and the types again                                         |
+
+Letters may be left out of a search, so `stpg` finds "Status page"; with several words, all of them
+must match.
+
+**Logging time.** `n` lists the work items you logged time on in the timeframes you have looked at,
+the latest first, and then the other open ones assigned to you, in every project of the collection.
+Type a number or a part of the title to search them. When none matches, or none has the number you
+typed, `enter` searches the whole collection, and `ctrl+f` does so at any time. The type, the
+length, the description and the start follow, one step at a time: `enter` goes on, `esc` goes back,
+and `ctrl+s` saves from any step once there is a length. `t` on a work item starts at the type.
+
+**Default types.** The form and the type picker start at the work item's default type, or else at
+the collection's, and `tfs worklog add` uses it when there is no terminal to ask in. Set them with
+`m` and `M`, in `tfs config wizard --global`, or with:
+
+```bash
+tfs config set defaultWorklogType Development
+tfs config set worklogItemTypes "1234=Meeting, 5678=Support"
+```
+
+**Cache.** The list opens with what it showed last time and reads it again in the background. A
+worklog is always read from 7pace before it is changed or deleted. Your worklogs since the start of
+last year, the titles of their work items and the worklog types are kept in a `tfs/worklogs-….json`
+file for each 7pace server and collection, next to the [user names](#pull-requests).
+`tfs auth logout --7pace` deletes it.
 
 ### Work items
 
@@ -419,6 +503,8 @@ Lists, the tree, and detail views are interactive when stdin and stdout are a te
 | `p`                                      | go to parent (work item details)                                                    |
 | `a` / `x`                                | approve / reject a pending release approval (release, my approvals)                 |
 | `ctrl+s` / `esc`                         | confirm / cancel (approve and reject confirmations)                                 |
+| `t`                                      | log time (work items; see [Working hours](#working-hours))                          |
+| `T`                                      | your worklogs (home)                                                                |
 | `P`                                      | my pending approvals (release dashboard)                                            |
 | `f`                                      | next failed task (build)                                                            |
 | `tab`                                    | switch between stages and work items (release); next section (home)                 |
@@ -471,6 +557,9 @@ in, so the file holds just the overrides and can be committed for everyone on th
 | `requireParentFor` | —                     | comma-separated types that `wi create` requires `--parent` for |
 | `buildPipelines`   | —                     | build pipelines `tfs build` lists (names, `\folder\name`, `*` wildcards) |
 | `releasePipelines` | —                     | release pipelines `tfs release` shows (names, `\folder\name`, `*` wildcards) |
+| `sevenPaceUrl`     | —                     | 7pace address for `tfs worklog`, ending in `/rest`, or `none` (global only); filled in by the check for 7pace |
+| `defaultWorklogType` | —                   | worklog type offered first (global only, per collection)      |
+| `worklogItemTypes` | —                     | worklog types offered first for single work items, like `1234=Meeting, 5678=Support` (global only, per collection) |
 
 Example project config, safe to commit:
 
@@ -488,8 +577,9 @@ Example project config, safe to commit:
 | Variable             | Purpose                                                    |
 |----------------------|------------------------------------------------------------|
 | `TFS_PAT`            | personal access token; overrides the Keychain (required outside macOS) |
+| `TFS_7PACE_USER`, `TFS_7PACE_PASSWORD` | Windows login for `tfs worklog`; overrides the Keychain (required outside macOS) |
 | `TFS_COLLECTION_URL` | overrides `collectionUrl` (handy in CI)                    |
-| `TFS_ALLOW_INSECURE` | allow `http://` collection URLs (development only)         |
+| `TFS_ALLOW_INSECURE` | allow `http://` collection and 7pace URLs (development only) |
 | `TFS_BROWSER`        | command used to open URLs instead of the system default    |
 
 ## Development
@@ -503,12 +593,12 @@ make lint       # go vet + golangci-lint
 The code is organised as:
 
 - `internal/domain` — work item / pull request logic (slugs, filters, trees, branch names)
-- `internal/ado` — Azure DevOps Server REST client
+- `internal/ado` — Azure DevOps Server and 7pace REST clients
 - `internal/config` — layered config files
-- `internal/keychain` — macOS Keychain storage for the token (Security framework via purego, no cgo)
+- `internal/keychain` — macOS Keychain storage for the token and the 7pace login (Security framework via purego, no cgo)
 - `internal/git`, `internal/browser` — local integrations
 - `internal/tui` — Bubble Tea views; `internal/output` — static tables; `internal/ui` — shared styles
-- `internal/cli` — Cobra commands, and the user cache file the REST client is given
+- `internal/cli` — Cobra commands, and the cache files the REST clients are given
 
 Releases are built by GoReleaser when a GitHub release is published (with a new `vX.Y.Z`
 tag): it attaches the binaries to the release and updates the Homebrew cask in

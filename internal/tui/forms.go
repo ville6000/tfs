@@ -2,14 +2,18 @@ package tui
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"charm.land/huh/v2"
 
 	"github.com/ville6000/tfs/internal/config"
+	"github.com/ville6000/tfs/internal/domain"
 )
 
 // ErrAborted is returned when the user cancels a form or picker.
@@ -188,6 +192,60 @@ func PromptText(title string) (string, error) {
 		}),
 	)))
 	return text, err
+}
+
+// WorklogDefaultValues are the default worklog types edited by the config wizard, as the config
+// keys hold them.
+type WorklogDefaultValues struct {
+	Type  string // defaultWorklogType
+	Items string // worklogItemTypes
+}
+
+// RunWorklogDefaults edits v in place. types are the types to choose from.
+func RunWorklogDefaults(v *WorklogDefaultValues, types []domain.WorklogType) error {
+	options := []huh.Option[string]{huh.NewOption("No default", "")}
+	if t := domain.DefaultWorklogType(types, v.Type); t.Name != "" {
+		v.Type = t.Name
+	} else if v.Type != "" {
+		options = append(options, huh.NewOption(v.Type+" (not in 7pace)", v.Type))
+	}
+	for _, t := range types {
+		options = append(options, huh.NewOption(t.Name, t.Name))
+	}
+	v.Items = strings.ReplaceAll(v.Items, ", ", "\n")
+	return runForm(huh.NewForm(huh.NewGroup(
+		huh.NewSelect[string]().Title("Default type of work").Description("Offered first when you log time").
+			Options(options...).Value(&v.Type),
+		huh.NewText().Title("Types of single work items").
+			Description("Such as 1234=Meeting, with commas or line breaks between them (optional)").
+			Value(&v.Items).Validate(func(s string) error { return validateItemTypes(s, types) }),
+	).Title("Worklogs")))
+}
+
+func validateItemTypes(s string, types []domain.WorklogType) error {
+	items, err := config.ParseItemTypes(s)
+	if err != nil {
+		return err
+	}
+	for _, id := range slices.Sorted(maps.Keys(items)) {
+		if _, err := domain.FindWorklogType(types, items[id]); err != nil {
+			return fmt.Errorf("#%d: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// PickWorklogType asks what type of work to log time as, with preset selected first.
+func PickWorklogType(types []domain.WorklogType, preset domain.WorklogType) (domain.WorklogType, error) {
+	options := make([]huh.Option[domain.WorklogType], len(types))
+	for i, t := range types {
+		options[i] = huh.NewOption(t.Name, t)
+	}
+	picked := preset
+	err := runForm(huh.NewForm(huh.NewGroup(
+		huh.NewSelect[domain.WorklogType]().Title("Type of work").Options(options...).Value(&picked),
+	)))
+	return picked, err
 }
 
 // ConfirmAction asks a yes/no question that defaults to no.

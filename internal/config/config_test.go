@@ -248,6 +248,107 @@ func TestConnectionStoredToken(t *testing.T) {
 	}
 }
 
+const sevenPace = "https://ado.example.com:8090/api/Col/rest"
+
+func TestSevenPaceURL(t *testing.T) {
+	home, repo, sub := setup(t)
+	// A repository must not choose where the Windows password goes.
+	if err := os.WriteFile(filepath.Join(repo, ".tfs.json"), []byte(`{"sevenPaceUrl":"https://evil.example.com/api/Col/rest"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := LoadFrom(sub, home, envMap(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := c.String("sevenPaceUrl"); v != "" || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "sevenPaceUrl") {
+		t.Errorf("project value used: %q, warnings %v", v, c.Warnings)
+	}
+
+	for _, bad := range []string{"None", "ado.example.com", "ftp://ado.example.com/api/Col/rest", "https://ado.example.com:8090", "https://ado.example.com/restless",
+		"https://me:pw@ado.example.com/api/Col/rest", "https://ado.example.com/api/Col/rest?x=1", "https://ado.example.com/api/Col/rest#x"} {
+		if _, err := c.Set("sevenPaceUrl", bad, ScopeGlobal); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	for _, good := range []string{NoSevenPace, "http://ado.example.com:8090/api/Col/rest", sevenPace + "/", sevenPace} {
+		if p, err := c.Set("sevenPaceUrl", good, ScopeAuto); err != nil || p != c.GlobalPath {
+			t.Errorf("Set(%q) wrote %s, %v", good, p, err)
+		}
+	}
+
+	// It belongs to the global collection: another one clears it, the same one keeps it.
+	for _, tc := range []struct {
+		collection string
+		scope      Scope
+		want       string
+	}{
+		{"https://ado.example.com/Col", ScopeGlobal, sevenPace}, // the first collection set
+		{"https://ADO.example.com:443/col/", ScopeGlobal, sevenPace},
+		{"https://ado.example.com/Other", ScopeProject, sevenPace},
+		{"https://ado.example.com/Other", ScopeGlobal, ""},
+	} {
+		if _, err := c.Set("collectionUrl", tc.collection, tc.scope); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := LoadFrom(t.TempDir(), home, envMap(nil))
+		if err != nil || saved.String("sevenPaceUrl") != tc.want {
+			t.Errorf("after collectionUrl %s: sevenPaceUrl = %q, %v; want %q", tc.collection, saved.String("sevenPaceUrl"), err, tc.want)
+		}
+	}
+}
+
+func TestSevenPaceLogin(t *testing.T) {
+	home, _, _ := setup(t)
+	asked := []string{}
+	login := func(address string, env, stored map[string]string) (SevenPaceLogin, error) {
+		c, err := LoadFrom(t.TempDir(), home, envMap(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Token = func(account string) (string, error) {
+			asked = append(asked, account)
+			if v, ok := stored[account]; ok {
+				return v, nil
+			}
+			return "", keychain.ErrNotFound
+		}
+		return c.SevenPaceLogin(address)
+	}
+	want := SevenPaceLogin{User: `CORP\me`, Password: " p:w "}
+	stored := map[string]string{"7pace:https://ado.example.com:8090": want.Secret(), "https://ado.example.com:8090": "the PAT"}
+
+	if got, err := login("https://ADO.example.com:8090/api/Col/rest", nil, stored); err != nil || got != want {
+		t.Errorf("stored login = %+v, %v", got, err)
+	}
+	env := map[string]string{EnvSevenPaceUser: "env@example.com", EnvSevenPacePassword: "e"}
+	if got, err := login(sevenPace, env, stored); err != nil || got.User != "env@example.com" || got.Password != "e" {
+		t.Errorf("the environment must win: %+v, %v", got, err)
+	}
+	for _, tc := range []struct {
+		name, address string
+		env           map[string]string
+		want          string
+	}{
+		{"no password", sevenPace, map[string]string{EnvSevenPaceUser: "me"}, "set both"},
+		{"no user", sevenPace, map[string]string{EnvSevenPacePassword: "p"}, "set both"},
+		{"another port", "https://ado.example.com:9000/api/Col/rest", nil, "tfs auth login --7pace"},
+		{"http", "http://ado.example.com:8090/api/Col/rest", env, "over http"},
+		{"no 7pace", NoSevenPace, env, "ending in /rest"},
+	} {
+		if got, err := login(tc.address, tc.env, stored); err == nil || !strings.Contains(err.Error(), tc.want) || got != (SevenPaceLogin{}) {
+			t.Errorf("%s: %+v, %v; want an error with %q", tc.name, got, err, tc.want)
+		}
+	}
+	if _, err := login("http://ado.example.com:8090/api/Col/rest", map[string]string{EnvSevenPaceUser: "a", EnvSevenPacePassword: "b", EnvAllowInsecure: "1"}, nil); err != nil {
+		t.Errorf("insecure opt-in: %v", err)
+	}
+	for _, account := range asked {
+		if !strings.HasPrefix(account, "7pace:") {
+			t.Errorf("the personal access token's item %q was read", account)
+		}
+	}
+}
+
 func TestValidation(t *testing.T) {
 	home, _, _ := setup(t)
 	c, _ := LoadFrom(t.TempDir(), home, envMap(nil))

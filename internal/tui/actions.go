@@ -28,6 +28,9 @@ type Actions struct {
 	// Team resolves the team whose backlog is reordered in a project.
 	Team func(ctx context.Context, project string) (string, error)
 
+	// Worklogs is nil while the feature is off; nothing about worklogs is shown then.
+	Worklogs *Worklogs
+
 	mu         sync.Mutex
 	categories map[string][]domain.TypeCategory // per project
 	teams      map[string]string                // per project

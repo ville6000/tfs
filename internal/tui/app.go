@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"reflect"
 	"strings"
 	"sync/atomic"
 
@@ -147,10 +148,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		a.status = ""
-		s, cmd := top.Update(msg)
-		a.stack[len(a.stack)-1] = s
-		return a, cmd
+		return a, a.updateTop(msg)
+	case tea.PasteMsg:
+		return a, a.updateTop(msg) // like keys, it is for the screen the user sees
 	case PushMsg:
+		if _, ok := a.top().(*WorklogForm); ok {
+			// It was asked for before the form was there, such as by a key pressed twice. Over the
+			// form it would be closed in its place; a second form would log the time again.
+			return a, nil
+		}
 		msg.Screen.SetSize(a.width, max(1, a.height-chromeLines))
 		a.stack = append(a.stack, msg.Screen)
 		a.fullHelp = false
@@ -183,6 +189,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case nil:
 		return a, nil
 	}
+	if strings.HasPrefix(reflect.TypeOf(msg).PkgPath(), "charm.land/huh/") {
+		// What a form says to itself, such as "next field", does not say which form that is.
+		return a, a.updateTop(msg)
+	}
 	// Everything else (async results) is broadcast; screens ignore messages not meant for them.
 	var cmds []tea.Cmd
 	for i, s := range a.stack {
@@ -191,6 +201,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, cmd)
 	}
 	return a, tea.Batch(cmds...)
+}
+
+func (a *App) updateTop(msg tea.Msg) tea.Cmd {
+	s, cmd := a.top().Update(msg)
+	a.stack[len(a.stack)-1] = s
+	return cmd
 }
 
 func (a *App) pop() (tea.Model, tea.Cmd) {

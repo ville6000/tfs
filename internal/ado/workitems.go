@@ -193,15 +193,19 @@ func (c *Client) queryIDs(ctx context.Context, q domain.WorkItemQuery) ([]int, e
 	return c.wiqlIDs(ctx, q.Project, BuildWIQL(q), q.Top)
 }
 
-// wiqlIDs runs a flat WIQL query and returns the ids of up to top matching items.
+// wiqlIDs runs a flat WIQL query and returns the ids of up to top matching items. Without a
+// project it covers the whole collection.
 func (c *Client) wiqlIDs(ctx context.Context, project, query string, top int) ([]int, error) {
 	var payload struct {
 		WorkItems []struct {
 			ID int `json:"id"`
 		} `json:"workItems"`
 	}
-	u := c.url("/"+seg(project)+"/_apis/wit/wiql", url.Values{"$top": {strconv.Itoa(top)}})
-	if err := c.postJSON(ctx, u, map[string]string{"query": query}, &payload); err != nil {
+	path := "/_apis/wit/wiql"
+	if project != "" {
+		path = "/" + seg(project) + path
+	}
+	if err := c.postJSON(ctx, c.url(path, url.Values{"$top": {strconv.Itoa(top)}}), map[string]string{"query": query}, &payload); err != nil {
 		return nil, err
 	}
 	ids := make([]int, 0, len(payload.WorkItems))
@@ -253,6 +257,54 @@ func (c *Client) ListWorkItems(ctx context.Context, q domain.WorkItemQuery) ([]d
 		return nil, err
 	}
 	return c.workItems(ctx, ids, q.OrderField)
+}
+
+// MyOpenWorkItems returns the open items assigned to the user in every project, the most recently
+// changed first, up to 200.
+func (c *Client) MyOpenWorkItems(ctx context.Context) ([]domain.WorkItem, error) {
+	ids, err := c.wiqlIDs(ctx, "", "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me AND [System.State] NOT IN ("+
+		quoteList(domain.NotOpenStates)+") ORDER BY [System.ChangedDate] DESC", MaxBatchSize)
+	if err != nil {
+		return nil, err
+	}
+	return c.WorkItemsByID(ctx, ids)
+}
+
+// SearchWorkItems returns the items of every project whose title has all the words of text, the
+// most recently changed first, up to 50. When text is a number, with or without a #, the item with
+// that number comes before them.
+func (c *Client) SearchWorkItems(ctx context.Context, text string) ([]domain.WorkItem, error) {
+	words := strings.Fields(text)
+	if len(words) == 0 {
+		return nil, nil
+	}
+	var number int
+	if len(words) == 1 {
+		digits := strings.TrimPrefix(words[0], "#")
+		if n, err := strconv.ParseInt(digits, 10, 32); err == nil && n > 0 {
+			words[0], number = digits, int(n)
+		}
+	}
+	clauses := make([]string, len(words))
+	for i, w := range words {
+		clauses[i] = "[System.Title] CONTAINS '" + esc(w) + "'"
+	}
+	ids, err := c.wiqlIDs(ctx, "", "SELECT [System.Id] FROM WorkItems WHERE "+strings.Join(clauses, " AND ")+
+		" ORDER BY [System.ChangedDate] DESC", 50)
+	if err != nil {
+		return nil, err
+	}
+	if number > 0 {
+		// Not left to the query, where 50 newer items with the number in their title would hide it.
+		ids = append([]int{number}, slices.DeleteFunc(ids, func(id int) bool { return id == number })...)
+	}
+	return c.WorkItemsByID(ctx, ids)
+}
+
+// WorkItemsByID returns the items with the given ids, in that order, leaving out those that
+// cannot be read.
+func (c *Client) WorkItemsByID(ctx context.Context, ids []int) ([]domain.WorkItem, error) {
+	return c.workItems(ctx, ids, "")
 }
 
 // workItems reads the items with the given ids, in that order, leaving out those that cannot be

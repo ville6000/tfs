@@ -116,6 +116,81 @@ func TestListWorkItems(t *testing.T) {
 	}
 }
 
+func TestMyOpenWorkItems(t *testing.T) {
+	c, reqs := server(t, func(r *http.Request, _ string) (int, any) {
+		if strings.HasSuffix(r.URL.Path, "/wiql") {
+			return 200, map[string]any{"workItems": []map[string]int{{"id": 1430}}}
+		}
+		return 200, map[string]any{"value": []any{
+			map[string]any{"id": 1430, "fields": map[string]any{"System.Title": "Release notes", "System.TeamProject": "Web"}},
+		}}
+	})
+	items, err := c.MyOpenWorkItems(context.Background())
+	if err != nil || len(items) != 1 || items[0].Title != "Release notes" || items[0].Project != "Web" {
+		t.Fatalf("items %+v, %v", items, err)
+	}
+	// No project in the path or the query: it is about the whole collection.
+	r := (*reqs)[0]
+	want := `{"query":"SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me AND ` +
+		`[System.State] NOT IN ('Resolved', 'Closed', 'Done', 'Completed', 'Removed') ORDER BY [System.ChangedDate] DESC"}`
+	if r.Method != "POST" || r.Path != "/Col/_apis/wit/wiql" || !strings.Contains(r.Query, "$top=200") || strings.TrimSpace(r.Body) != want {
+		t.Errorf("request: %+v\nwant body %s", r, want)
+	}
+}
+
+func TestSearchWorkItems(t *testing.T) {
+	for _, tt := range []struct{ text, where, ids string }{
+		{"status  page", "[System.Title] CONTAINS 'status' AND [System.Title] CONTAINS 'page'", "1430,43"},
+		{"o'clock", "[System.Title] CONTAINS 'o''clock'", "1430,43"},
+		// The item with the number is read whether or not the query finds it, and comes first.
+		{"43", "[System.Title] CONTAINS '43'", "43,1430"},
+		{" #43 ", "[System.Title] CONTAINS '43'", "43,1430"},
+		{"57", "[System.Title] CONTAINS '57'", "57,1430,43"},
+		// No work item has a number that does not fit in 32 bits, and a server may refuse one.
+		{"99999999999", "[System.Title] CONTAINS '99999999999'", "1430,43"},
+		{"0", "[System.Title] CONTAINS '0'", "1430,43"},
+		{"-43", "[System.Title] CONTAINS '-43'", "1430,43"},
+		{"#", "[System.Title] CONTAINS '#'", "1430,43"},
+		{"  ", "", ""},
+	} {
+		c, reqs := server(t, func(r *http.Request, _ string) (int, any) {
+			if strings.HasSuffix(r.URL.Path, "/wiql") {
+				return 200, map[string]any{"workItems": []map[string]int{{"id": 1430}, {"id": 43}}}
+			}
+			return 200, map[string]any{"value": []any{
+				map[string]any{"id": 43, "fields": map[string]any{"System.Title": "Dailies"}},
+				nil, // an item that does not exist
+			}}
+		})
+		items, err := c.SearchWorkItems(context.Background(), tt.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tt.where == "" {
+			if len(items) != 0 || len(*reqs) != 0 {
+				t.Errorf("%q: %+v, sent %+v", tt.text, items, *reqs)
+			}
+			continue
+		}
+		if len(items) != 1 || items[0].Title != "Dailies" || len(*reqs) != 2 {
+			t.Fatalf("%q: %+v, sent %+v", tt.text, items, *reqs)
+		}
+		var sent struct{ Query string }
+		if err := json.Unmarshal([]byte((*reqs)[0].Body), &sent); err != nil {
+			t.Fatal(err)
+		}
+		if want := "SELECT [System.Id] FROM WorkItems WHERE " + tt.where + " ORDER BY [System.ChangedDate] DESC"; sent.Query != want {
+			t.Errorf("%q:\n got %s\nwant %s", tt.text, sent.Query, want)
+		}
+		if r := (*reqs)[0]; r.Path != "/Col/_apis/wit/wiql" || !strings.Contains(r.Query, "$top=50") {
+			t.Errorf("%q: request %+v", tt.text, r)
+		}
+		if q, _ := url.ParseQuery((*reqs)[1].Query); q.Get("ids") != tt.ids {
+			t.Errorf("%q: read %s, want %s", tt.text, q.Get("ids"), tt.ids)
+		}
+	}
+}
+
 func TestListHierarchyBackfillsParents(t *testing.T) {
 	calls := 0
 	c, _ := server(t, func(r *http.Request, _ string) (int, any) {
